@@ -42,7 +42,7 @@ const defaults = {
   B: [["1","0","0"],["0","1","0"],["0","0","1"]],
   b: [["1"],["0"],["0"]]
 };
-const initialView = { op: "det", active: "A", matrices: defaults, result: calculate("det", defaults.A), issue: "" };
+const initialView = { op: "det", active: "A", matrices: defaults, result: calculate("det", defaults.A), issue: "", animated: false };
 function savedHistory() {
   try {
     const saved = JSON.parse(localStorage.getItem(storeKey) || "[]");
@@ -72,7 +72,7 @@ function OpCatalog({ current, choose }) {
 function Header({ page, show, help }) {
   return <header className="topbar">
     <div className="topbar-inner">
-      <div className="brand"><img src="./mark.svg" alt="" width="42" height="42" /><div><strong>矩阵工坊</strong><small><span lang="en">CLANNAD</span> 主题</small></div></div>
+      <div className="brand"><img src="./mark.svg" alt="" width="42" height="42" /><div><strong>矩阵工坊</strong><small><span lang="en">CLANNAD</span> · 春日自习室</small></div></div>
       <GlassSurface className="top-tabs" width="auto" height="auto" borderRadius={15} backgroundOpacity={0.16} saturation={1}
         refraction={false}>
         <nav className="page-tabs" aria-label="工作空间">
@@ -87,11 +87,20 @@ function Header({ page, show, help }) {
 function ImportStrip({ drag, pick, open }) {
   return <section className={"import-strip " + (drag ? "drag" : "")} aria-label="导入截图">
     <div className="spring-art" aria-hidden="true" />
-    <button type="button" className="scan-trigger" onClick={open} aria-label="截图识别" title="截图识别"><Icon name="scan" /></button>
-    <div className="import-copy"><h2>从截图识别矩阵</h2><p>拖放或粘贴图片，识别后可逐格校对。</p></div>
-    <div className="scan-controls">
-      <span className="paste-hint" aria-hidden="true"><kbd>{shortcut}</kbd><span>+</span><kbd>V</kbd></span>
-      <Button kind="soft" className="upload-button" symbol="upload" onClick={pick}>选择图片</Button>
+    <div className="spring-vignette" aria-hidden="true">
+      <img className="spring-student" src="./assets/spring-student.webp" width="420" height="790" alt="" />
+      <img className="spring-stickers" src="./assets/spring-stickers.svg" width="304" height="182" alt="" />
+      <span className="petal petal-one" /><span className="petal petal-two" /><span className="petal petal-three" />
+    </div>
+    <div className="import-content">
+      <div className="import-heading">
+        <button type="button" className="scan-trigger" onClick={open} aria-label="截图识别" title="截图识别"><Icon name="scan" /></button>
+        <div className="import-copy"><h2>从截图识别矩阵</h2><p>拖放或粘贴图片，识别后可逐格校对。</p></div>
+      </div>
+      <div className="scan-controls">
+        <Button kind="soft" className="upload-button" symbol="upload" onClick={pick}>选择图片</Button>
+        <span className="paste-hint" aria-hidden="true"><kbd>{shortcut}</kbd><span>+</span><kbd>V</kbd></span>
+      </div>
     </div>
   </section>;
 }
@@ -156,13 +165,13 @@ function MatrixDisplay({ matrix }) {
     {matrix.map((row, i) => row.map((value, j) => <span key={i + "," + j}>{value}</span>))}
   </div>;
 }
-function Scalar({ value }) {
+function Scalar({ value, animated }) {
   if (/^-?\d{1,6}$/.test(value)) return <Counter className="scalar-counter" value={Number(value)}
     fontSize="var(--scalar-size)" textColor="currentColor" fontWeight={720} fade={0.12}
-    padding={0} gap={0} duration={0.24} motionBlur={false} format={counterFormat} />;
+    padding={0} gap={0} duration={0.24} intro={animated} motionBlur={false} format={counterFormat} />;
   return <strong className={"scalar " + (value.length > 9 ? "long" : "")}>{value}</strong>;
 }
-function Results({ result, issue, op, matrix, copy }) {
+function Results({ result, issue, op, matrix, copy, animated }) {
   const formula = operations[op].formula;
   let explanation = result?.detail;
   if (result?.kind === "scalar") explanation = op === "det"
@@ -179,7 +188,7 @@ function Results({ result, issue, op, matrix, copy }) {
       </div> : <>
         <div className="result-box">
           <span className="result-kind">{result.kind === "scalar" ? "标量结果" : result.kind === "matrix" ? "矩阵结果" : "求解结果"}</span>
-          {result.kind === "scalar" && <div className="formula-result"><span>{formula} =</span><Scalar value={result.value} /></div>}
+          {result.kind === "scalar" && <div className="formula-result"><span>{formula} =</span><Scalar value={result.value} animated={animated} /></div>}
           {result.kind === "matrix" && <div className="formula-result"><span>{formula} =</span><MatrixDisplay matrix={result.matrix} /></div>}
           {(result.kind === "message" || result.kind === "solution") && <div className="solution">
             <strong>{result.value}</strong>{result.expressions?.map(line => <div key={line}>{line}</div>)}</div>}
@@ -212,7 +221,7 @@ function App() {
   const [drag, setDrag] = useState(false);
   const [toast, setToast] = useState("");
   const timeout = useRef(null), fileControl = useRef(null), scannerKey = useRef(0);
-  const { op, active, matrices, result, issue } = view;
+  const { op, active, matrices, result, issue, animated } = view;
   const operation = operations[op];
   const targets = operation.second ? ["A", operation.second] : ["A"];
   const close = () => setDialog(null);
@@ -224,7 +233,7 @@ function App() {
   function showScan(file) { setDialog({ name: "scan", file, key: ++scannerKey.current }); }
   function pick() { fileControl.current.click(); }
   function choose(next, source = matrices) {
-    setView({ op: next, matrices: source, active: "A", ...evaluate(next, source) });
+    setView({ op: next, matrices: source, active: "A", animated: false, ...evaluate(next, source) });
     setPage("work");
     setSteps(true);
     close();
@@ -252,7 +261,7 @@ function App() {
   }
   function compute() {
     const next = evaluate(op, matrices);
-    setView(old => ({ ...old, ...next }));
+    setView(old => ({ ...old, ...next, animated: true }));
     if (!next.result) return;
     const B = operation.second ? clone(matrices[operation.second]) : undefined;
     const A = clone(matrices.A), sig = JSON.stringify([op,A,B]);
@@ -333,7 +342,7 @@ function App() {
           <MatrixEditor target={active} matrix={matrices[active]} targets={targets} select={name => setView(old => ({ ...old, active:name }))}
             edit={edit} replace={replace} text={() => setDialog({ name:"text", target:active })}
             clear={() => replace(active, matrices[active].map(row => row.map(() => "")))} calc={compute} toast={notify} />
-          <Results result={result} issue={issue} op={op} matrix={matrices.A} copy={copyResult} />
+          <Results result={result} issue={issue} op={op} matrix={matrices.A} copy={copyResult} animated={animated} />
         </div>
         <Steps steps={result?.steps} expanded={steps} toggle={() => setSteps(!steps)} />
       </> : <History history={history} restore={restore} clear={() => setDialog({ name:"clear-history" })} back={() => setPage("work")} />}

@@ -1,6 +1,6 @@
 # 矩阵工坊
 
-一个可以在手机和电脑浏览器使用的中文线性代数计算器。界面以《CLANNAD》的春日氛围为灵感，使用原创樱花坡道插画。截图识别、分数运算和历史记录都在当前设备上完成。
+一个可以在手机和电脑浏览器使用的中文线性代数计算器。界面以《CLANNAD》的春日氛围为灵感，使用原创樱花坡道插画和校园角色。截图识别、分数运算和历史记录都在当前设备上完成。
 
 ## 本地运行
 
@@ -39,7 +39,7 @@ npm ci
 npm run build
 ```
 
-React 前端用 esbuild 构建。构建时会从固定版本的 React Bits 下载并校验 Glass Surface 和 Counter。磨砂分段导航使用 Glass Surface，六位以内的整数结果使用 Counter。分数和较大的整数按原值显示。运行预构建版本无需访问 npm 或 React Bits。
+React 前端用 esbuild 构建。构建时会从固定版本的 React Bits 下载并校验 Glass Surface 和 Counter。磨砂分段导航使用 Glass Surface，六位以内的整数结果使用 Counter。分数和较大的整数按原值显示。运行预构建版本无需访问 npm 或 React Bits。春日插画、角色与花瓣动效只用于视觉表现，操作系统启用减少动态效果后，花瓣保持静止。
 
 ## 验证
 
