@@ -47,7 +47,7 @@ React 前端用 esbuild 构建。按钮、尺寸选择器、表单、标签、�
 
 ## Android 版
 
-支持 Android 8.0 及以上。应用把 `dist/`、Tesseract 和识别模型随 APK 打包。可通过系统图片选择器导入截图，草稿和计算历史保存在应用内。设备需启用支持 WebAssembly 的 Android System WebView。
+支持 Android 8.0 及以上，需启用 110 或更新版本的 Android System WebView。应用把 `dist/`、Tesseract 和识别模型随 APK 打包。可通过系统图片选择器导入截图，草稿和计算历史保存在应用内。
 
 用 Android Studio 打开 `android/`，或安装 JDK 17、Android SDK 35 和 Build Tools 35.0.0 后，从仓库根目录执行下列命令。若修改了前端源码，先在仓库根目录运行 `npm ci` 和 `npm run build`。
 
