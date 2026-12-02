@@ -1,13 +1,51 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { calculate, LIMIT, parseText } from "../dist/js/math.js";
-import { readDraft, splitAugmented } from "../src/workbench.mjs";
+import { parseClipboardMatrix, readDraft, splitAugmented } from "../src/workbench.mjs";
+
+test("矩阵格粘贴区分单值、紧凑竖线与显式空单元格", () => {
+  assert.equal(parseClipboardMatrix("7/9"), null);
+  assert.deepEqual(parseClipboardMatrix("7/9\r\n"), [["7/9"]]);
+  assert.deepEqual(parseClipboardMatrix("２｜３"), [["2", "3"]]);
+  assert.deepEqual(parseClipboardMatrix("２　−３"), [["2", "-3"]]);
+  assert.throws(() => parseClipboardMatrix("2\t│\t\t3"), /第 1 行第 2 列为空/);
+});
 
 test("增广矩阵拆出系数和常数，精确求解", () => {
   const { A, b } = splitAugmented(parseText("2 1 | 5\n1 -1 | 1", LIMIT + 1));
   assert.deepEqual(A, [["2", "1"], ["1", "-1"]]);
   assert.deepEqual(b, [["5"], ["1"]]);
   assert.deepEqual(calculate("solve", A, b).expressions, ["x₁ = 2", "x₂ = 1"]);
+});
+
+test("混合空格、Tab、逗号和竖线的增广矩阵可导入并精确求解", () => {
+  for (const text of [
+    "2 1 | 1.5\n1 -1 │ 0.5",
+    "2\t1\t|\t1.5\r\n1\t-1\t│\t0.5",
+    "2, 1, |, 1.5\n1, -1, │, 0.5",
+    "2\t1, ｜\t1.5\n1, -1 │ 0.5",
+    "2 1 |\t1.5\n1\t-1\t| 0.5",
+    "2,1|,1.5\n1,-1,|0.5",
+    "[2,1|1.5];[1,-1|0.5]"
+  ]) {
+    const { A, b } = splitAugmented(parseText(text, LIMIT + 1));
+    assert.deepEqual(A, [["2", "1"], ["1", "-1"]], text);
+    assert.deepEqual(b, [["1.5"], ["0.5"]], text);
+    assert.deepEqual(calculate("solve", A, b).expressions, ["x₁ = 2/3", "x₂ = 1/6"], text);
+  }
+});
+
+test("空单元格的位置按数值列计算，竖线独占的字段不占一列", () => {
+  for (const [text, position] of [
+    ["\t1\t|\t5", /第 1 行第 1 列为空/],
+    ["2\t\t|\t5", /第 1 行第 2 列为空/],
+    ["2\t1\t|\t5\r\n1\t-1\t│\t", /第 2 行第 3 列为空/],
+    ["2 1, |, , 5", /第 1 行第 3 列为空/],
+    ["2,1|,,5", /第 1 行第 3 列为空/],
+    ["2,1,,|5", /第 1 行第 3 列为空/],
+    ["2 1 | 5\r\n\t\t", /第 2 行第 1 列为空/],
+    ["\t\t", /第 1 行第 1 列为空/]
+  ]) assert.throws(() => parseText(text, LIMIT + 1), position, text);
 });
 
 test("增广矩阵支持八个未知数，普通矩阵仍以八列为限", () => {

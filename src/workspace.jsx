@@ -4,7 +4,7 @@ import { GlassSurface, Scalar } from "app-effects";
 import { LIMIT, operations, calculate, validateGrid, parseText, asText, basisLines } from "../dist/js/math.js";
 import { Button, Icon, Modal, Select, Tag, TextArea } from "./ui.jsx";
 import { Scanner } from "./scanner.jsx";
-import { augmentedTarget, readDraft, splitAugmented } from "./workbench.mjs";
+import { augmentedTarget, parseClipboardMatrix, readDraft, splitAugmented } from "./workbench.mjs";
 
 const rowsOf = (n, fn) => Array.from({ length: n }, (_, i) => fn(i));
 const clone = m => m.map(row => row.slice());
@@ -161,24 +161,34 @@ function Dimensions({ matrix, locked, change, target }) {
 }
 function MatrixEditor({ target, matrix, targets, select, edit, replace, text, scan, drag, clear, calc, toast }) {
   const grid = useRef(null);
-  function paste(e) {
+  function paste(e, i, j) {
     if ([...e.clipboardData.items].some(i => i.type.startsWith("image/"))) return;
-    const content = e.clipboardData.getData("text/plain");
-    if (!/[\n\t;,，；]|\d\s+[+\-.\d]/.test(content)) return;
-    e.preventDefault();
-    try { replace(target, parseText(content)); toast("已导入" + label(target)); }
-    catch (cause) { toast(cause.message); }
+    try {
+      const data = parseClipboardMatrix(e.clipboardData.getData("text/plain"));
+      if (!data) return;
+      e.preventDefault();
+      if (data.length === 1 && data[0].length === 1) {
+        edit(i, j, data[0][0]);
+        return;
+      }
+      replace(target, data);
+      toast("已导入" + label(target));
+    } catch (cause) {
+      e.preventDefault();
+      toast(cause.message);
+    }
   }
   function navigate(e, i, j) {
-    if (!["ArrowUp", "ArrowDown", "Enter"].includes(e.key) || e.ctrlKey || e.metaKey) return;
-    const next = grid.current.querySelector('[data-row="' + (i + (e.key === "ArrowUp" || e.shiftKey ? -1 : 1)) + '"][data-column="' + j + '"]');
+    if (!["ArrowUp", "ArrowDown", "Enter"].includes(e.key) || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return;
+    const moveUp = e.key === "ArrowUp" || (e.key === "Enter" && e.shiftKey);
+    const next = grid.current.querySelector('[data-row="' + (i + (moveUp ? -1 : 1)) + '"][data-column="' + j + '"]');
     if (next) { e.preventDefault(); next.focus(); }
   }
   return <section className={"el-card panel input-panel" + (drag ? " is-dragging" : "")} aria-labelledby="inputHeading">
     <header className="panel-head el-card__header">
       <h2 id="inputHeading">矩阵输入</h2>
       <div className="input-actions">
-        <Button kind="text" onClick={text}>文本输入</Button>
+        <Button kind="text" onClick={() => text(target)}>文本输入</Button>
         <Button kind="soft" symbol="scan" onClick={scan}>导入截图</Button>
       </div>
     </header>
@@ -186,6 +196,7 @@ function MatrixEditor({ target, matrix, targets, select, edit, replace, text, sc
       <div className="matrix-toolbar">
         <div className="matrix-targets" aria-label="当前编辑的矩阵">
           {targets.map(name => <Button key={name} kind={target === name ? "soft" : "neutral"} aria-pressed={target === name} onClick={() => select(name)}>{label(name)}</Button>)}
+          {targets.includes("b") && <Button kind="text" aria-haspopup="dialog" onClick={() => text(augmentedTarget)}>导入增广矩阵</Button>}
         </div>
         <Dimensions target={target} matrix={matrix} locked={target === "b"} change={(r,c) => replace(target, resize(matrix,r,c))} />
       </div>
@@ -198,7 +209,7 @@ function MatrixEditor({ target, matrix, targets, select, edit, replace, text, sc
             {row.map((value, j) => <td key={j}><input type="text" value={value} data-row={i} data-column={j}
               aria-label={label(target) + " 第 " + (i+1) + " 行第 " + (j+1) + " 列"}
               autoComplete="off" spellCheck={false} maxLength={40} onChange={e => edit(i,j,e.target.value)}
-              onFocus={e => e.target.select()} onKeyDown={e => navigate(e,i,j)} onPaste={paste} /></td>)}
+              onFocus={e => e.target.select()} onKeyDown={e => navigate(e,i,j)} onPaste={e => paste(e,i,j)} /></td>)}
           </tr>)}</tbody>
         </table>
       </div>
@@ -410,7 +421,7 @@ function App() {
         </div></WorkHeading>
         <div className="worksheet">
           <MatrixEditor target={active} matrix={matrices[active]} targets={targets} select={name => setView(old => ({ ...old, active:name }))}
-            edit={edit} replace={replace} text={() => setDialog({ name:"text", target:active })}
+            edit={edit} replace={replace} text={target => setDialog({ name:"text", target })}
             scan={() => showScan()} drag={drag}
             clear={() => replace(active, matrices[active].map(row => row.map(() => "")))} calc={compute} toast={notify} />
           <Results result={result} issue={issue} op={op} matrix={matrices.A} copy={copyResult} animated={animated} />
@@ -454,23 +465,39 @@ function TextInput({ active, targets, matrices, close, apply }) {
   const current = augmented ? matrices.A.map((row, i) => [...row, ...matrices.b[i]]) : matrices[target];
   const draft = drafts[target] ?? current.map(row => row.join("\t")).join("\n");
   useEffect(() => { text.current.focus(); text.current.select(); }, []);
+  function submit(e) {
+    e.preventDefault();
+    try { apply(target, parseText(draft, augmented ? LIMIT + 1 : LIMIT)); close(); }
+    catch (cause) { setError(cause.message); }
+  }
+  function handleKey(e) {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      e.currentTarget.requestSubmit();
+    }
+  }
   return <Modal title="文本输入" close={close}>
-    <p>每行代表矩阵的一行。用空格、逗号或 Tab 分列，也可以直接粘贴电子表格。</p>
-    {targets.includes(augmentedTarget) && <div className="text-import-target">
-      <label htmlFor="textTarget">填入</label>
-      <Select id="textTarget" value={target} onChange={e => { setTarget(e.target.value); setError(""); }}>
-        {targets.map(name => <option key={name} value={name}>{label(name)}</option>)}
-      </Select>
-    </div>}
-    {augmented && <p className="small">最后一列填入向量 b，其余各列填入矩阵 A。</p>}
-    <label className="field-label" htmlFor="inputText">{label(target)}</label>
-    <TextArea ref={text} id="inputText" spellCheck={false} value={draft} onChange={e => {
-      setDrafts({ ...drafts, [target]: e.target.value }); setError("");
-    }} />
-    {error && <p className="field-error" role="alert">{error}</p>}
-    <div className="dialog-actions"><Button onClick={close}>取消</Button><Button kind="primary" onClick={() => {
-      try { apply(target,parseText(draft, augmented ? LIMIT + 1 : LIMIT));close(); } catch (cause) {setError(cause.message);}
-    }}>填入{label(target)}</Button></div>
+    <form onSubmit={submit} onKeyDown={handleKey}>
+      <p>用换行分行，用空格、逗号或 Tab 分列。可直接粘贴电子表格。</p>
+      {targets.includes(augmentedTarget) && <div className="text-import-target">
+        <label htmlFor="textTarget">填入</label>
+        <Select id="textTarget" value={target} onChange={e => { setTarget(e.target.value); setError(""); }}>
+          {targets.map(name => <option key={name} value={name}>{label(name)}</option>)}
+        </Select>
+      </div>}
+      {augmented && <p className="small">可用竖线分隔 A 和 b。最后一列会填入向量 b。</p>}
+      <label className="field-label" htmlFor="inputText">{label(target)}</label>
+      <TextArea ref={text} id="inputText" spellCheck={false} value={draft} aria-invalid={Boolean(error)}
+        aria-describedby={error ? "inputTextError" : undefined} onChange={e => {
+          setDrafts({ ...drafts, [target]: e.target.value }); setError("");
+        }} />
+      {error && <p className="field-error" id="inputTextError" role="alert">{error}</p>}
+      <div className="dialog-actions text-import-actions">
+        <kbd>{shortcut} + Enter</kbd>
+        <Button onClick={close}>取消</Button>
+        <Button kind="primary" type="submit">填入{label(target)}</Button>
+      </div>
+    </form>
   </Modal>;
 }
 function History({ history, restore, clear, back }) {

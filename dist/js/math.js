@@ -55,18 +55,20 @@ export function validateGrid(m, label="矩阵", maxColumns=LIMIT) {
 }
 export function parseText(text, maxColumns=LIMIT) {
   const t = fullWidth(text).replace(/\r\n?/g,"\n")
-    .replace(/\]\s*,?\s*\[/g,"\n").replace(/[\[\](){}⎡⎤⎣⎦⎢⎥│|]/g," ")
+    .replace(/\]\s*,?\s*\[/g,"\n").replace(/[\[\](){}⎡⎤⎣⎦⎢⎥]/g," ")
     .replace(/ *\/ */g, "/").replace(/[;；]/g,"\n");
-  if (!t.trim()) throw Error("请先输入矩阵。");
-  const rows = t.split("\n").filter(row => row.trim() || row.includes("\t"));
-  const matrix = rows.map((row, i) => {
+  const matrix = [];
+  for (const row of t.split("\n")) {
+    if (!row.trim() && !row.includes("\t")) continue;
     const cells = [];
     for (const field of row.split(/[,、\t]/)) {
-      if (!field.trim()) throw Error("第 " + (i + 1) + " 行第 " + (cells.length + 1) + " 列为空，请填写数值。");
-      cells.push(...field.trim().split(/\s+/));
+      if (!field.trim()) throw Error("第 " + (matrix.length + 1) + " 行第 " + (cells.length + 1) + " 列为空，请填写数值。");
+      // Pipes mark a boundary, including when a pasted table puts one in its own field.
+      cells.push(...field.split(/[\s│|]+/).filter(Boolean));
     }
-    return cells;
-  });
+    if (cells.length) matrix.push(cells);
+  }
+  if (!matrix.length) throw Error("请先输入矩阵。");
   validateGrid(matrix, "矩阵", maxColumns);
   return matrix;
 }

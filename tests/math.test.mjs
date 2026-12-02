@@ -98,3 +98,18 @@ test("矩形与边界尺寸矩阵满足秩与零度关系，零空间基代回�
     }
   }
 });
+
+test("粘贴的分数矩阵保留基础解系、原主元列与秩零度关系", () => {
+  const A = parseText("0\t0\t1 / 2\t-1/3\n1.5, 1.5, 0, 2.5e-1\n3 3 0.5 1/6");
+  const kernel = calc("nullspace", A);
+  const image = calc("colspace", A);
+  const rank = Number(calc("rank", A).value);
+
+  assert.deepEqual(kernel.vectors, [["-1", "1", "0", "0"], ["-1/6", "0", "2/3", "1"]]);
+  assert.deepEqual(image.vectors, [["0", "3/2", "3"], ["1/2", "0", "1/2"]]);
+  assert.equal(image.vectors.length, rank);
+  assert.equal(rank + kernel.vectors.length, A[0].length);
+  for (const vector of kernel.vectors) {
+    assert.deepEqual(calc("multiply", A, vector.map(value => [value])).matrix, [["0"], ["0"], ["0"]]);
+  }
+});

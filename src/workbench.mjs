@@ -1,6 +1,12 @@
-import { LIMIT, operations, validateGrid } from "../dist/js/math.js";
+import { LIMIT, operations, parseText, validateGrid } from "../dist/js/math.js";
 
 export const augmentedTarget = "augmented";
+
+export function parseClipboardMatrix(text) {
+  const normalized = text.normalize("NFKC");
+  if (!/[\r\n\t,、;│|]|\d[^\S\r\n\t]+[+\-.−–\d]/.test(normalized)) return null;
+  return parseText(normalized);
+}
 
 export function splitAugmented(matrix) {
   validateGrid(matrix, "增广矩阵", LIMIT + 1);
