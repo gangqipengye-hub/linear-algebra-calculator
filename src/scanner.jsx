@@ -93,7 +93,14 @@ export function Scanner({ file, close, pick, targets, active, label, apply }) {
     <div className="dialog-actions"><Button symbol="image" onClick={() => setSample(true)}>试用示例截图</Button></div>
   </Modal>;
   const columns = Math.max(1, ...values.map(r => r.length));
-  return <Modal title="识别并核对矩阵" close={close} wide>
+  return <Modal title="识别并核对矩阵" close={close} wide footer={<>
+    {error && <p className="field-error" role="alert">{error}</p>}
+    <div className="dialog-actions">
+      <Button className="push-left" symbol="image" onClick={pick}>更换图片</Button>
+      <Button onClick={close}>取消</Button>
+      <Button kind="primary" symbol="check" disabled={mode === "loading"} onClick={accept}>确认填入</Button>
+    </div>
+  </>}>
     <div className="ocr-layout">
       <section className="preview-pane">
         <h3>原图</h3>
@@ -129,20 +136,28 @@ export function Scanner({ file, close, pick, targets, active, label, apply }) {
         {target === augmentedTarget && <p className="small">最后一列填入向量 b，其余各列填入矩阵 A。</p>}
         <Status>{status}</Status>
         {mode === "grid" && <>
-          <div className="review-grid" style={{ gridTemplateColumns: "repeat(" + columns + ",minmax(40px,1fr))" }}>
-            {values.flatMap((row, i) => Array.from({ length: columns }, (_, j) => {
-              const id = i + "," + j;
-              if (j >= row.length) return <span key={id} />;
-              return <div className={"el-input" + (warnings.includes(id) ? " uncertain" : "")} key={id}><div className="el-input__wrapper"><input
-                className="el-input__inner" type="text" autoComplete="off" spellCheck={false} maxLength={40} value={row[j]}
-                aria-label={"识别矩阵 第 " + (i + 1) + " 行第 " + (j + 1) + " 列"}
-                onChange={e => {
-                  const value = e.target.value;
-                  setValues(old => old.map((r, ri) => ri === i ? r.map((v, ci) => ci === j ? value : v) : r));
-                  setWarnings(old => old.filter(key => key !== id));
-                  setError("");
-                }} /></div></div>;
-            }))}
+          <div className="matrix-stage review-grid">
+            <table className="matrix-editor" aria-label="识别结果" style={{ minWidth: 33 + columns * 51 }}>
+              <thead><tr><th scope="col" aria-label="行号">#</th>
+                {Array.from({ length: columns }, (_, j) => <th scope="col" key={j}>{j + 1}</th>)}
+              </tr></thead>
+              <tbody>{values.map((row, i) => <tr key={i}><th scope="row">{i + 1}</th>
+                {Array.from({ length: columns }, (_, j) => {
+                  if (j >= row.length) return <td className="review-missing" key={j}>–</td>;
+                  const id = i + "," + j;
+                  return <td className={warnings.includes(id) ? "uncertain" : undefined} key={j}><input
+                    type="text" autoComplete="off" spellCheck={false} maxLength={40} value={row[j]}
+                    aria-label={"识别矩阵 第 " + (i + 1) + " 行第 " + (j + 1) + " 列"}
+                    onFocus={e => e.target.select()}
+                    onChange={e => {
+                      const value = e.target.value;
+                      setValues(old => old.map((r, ri) => ri === i ? r.map((v, ci) => ci === j ? value : v) : r));
+                      setWarnings(old => old.filter(key => key !== id));
+                      setError("");
+                    }} /></td>;
+                })}
+              </tr>)}</tbody>
+            </table>
           </div>
           <Button kind="text" symbol="text" onClick={() => {
             setDraft(values.map(row => row.join("\t")).join("\n")); setMode("text");
@@ -151,13 +166,7 @@ export function Scanner({ file, close, pick, targets, active, label, apply }) {
         {mode === "text" && <TextArea aria-label="识别结果文本" spellCheck={false}
           value={draft} onChange={e => { setDraft(e.target.value); setError(""); }}
           placeholder="每行一行，空格分列" />}
-        {error && <p className="field-error" role="alert">{error}</p>}
       </section>
-    </div>
-    <div className="dialog-actions">
-      <Button className="push-left" symbol="image" onClick={pick}>更换图片</Button>
-      <Button onClick={close}>取消</Button>
-      <Button kind="primary" symbol="check" disabled={mode === "loading"} onClick={accept}>确认填入</Button>
     </div>
   </Modal>;
 }

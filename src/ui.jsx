@@ -61,7 +61,7 @@ export function Status({ children }) {
     <div className="el-alert__content">{children}</div>
   </div>;
 }
-export function Modal({ title, close, wide, children }) {
+export function Modal({ title, close, wide, footer, children }) {
   const ref = useRef(null);
   useEffect(() => {
     const dialog = ref.current;
@@ -76,6 +76,7 @@ export function Modal({ title, close, wide, children }) {
         <Button kind="icon-button" symbol="close" onClick={close} aria-label="关闭" />
       </header>
       <div className="dialog-body el-dialog__body">{children}</div>
+      {footer && <footer className="dialog-footer">{footer}</footer>}
     </div>
   </dialog>;
 }

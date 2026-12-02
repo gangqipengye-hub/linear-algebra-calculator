@@ -91,14 +91,16 @@ function OpIcon({ op }) {
   const [glyph] = meta[op];
   return <span className="op-icon" aria-hidden="true">{glyph}</span>;
 }
-function OpCatalog({ current, choose }) {
-  return <nav aria-label="运算目录">
+function OpCatalog({ current, choose, picker = false }) {
+  return <nav className={picker ? "operation-picker" : undefined} aria-label="运算目录">
     {groups.map(group => <section className="catalog-group" key={group.name}>
       <h3>{group.name}</h3>
-      {group.items.map(op => <button type="button" key={op} className={"op-row " + (op === current ? "selected" : "")}
-        aria-pressed={op === current} onClick={() => choose(op)}>
-        <span>{operations[op].name}</span><small>{operations[op].formula}</small>
-      </button>)}
+      <div className="catalog-options">
+        {group.items.map(op => <button type="button" key={op} className="op-row"
+          aria-pressed={op === current} onClick={() => choose(op)}>
+          <span>{operations[op].name}</span><small>{operations[op].formula}</small>
+        </button>)}
+      </div>
     </section>)}
   </nav>;
 }
@@ -159,7 +161,7 @@ function Dimensions({ matrix, locked, change, target }) {
     </Select>
   </div>;
 }
-function MatrixEditor({ target, matrix, targets, select, edit, replace, text, scan, drag, clear, calc, toast }) {
+function MatrixEditor({ panelRef, target, matrix, targets, select, edit, replace, text, scan, drag, clear, calc, toast }) {
   const grid = useRef(null);
   function paste(e, i, j) {
     if ([...e.clipboardData.items].some(i => i.type.startsWith("image/"))) return;
@@ -184,7 +186,7 @@ function MatrixEditor({ target, matrix, targets, select, edit, replace, text, sc
     const next = grid.current.querySelector('[data-row="' + (i + (moveUp ? -1 : 1)) + '"][data-column="' + j + '"]');
     if (next) { e.preventDefault(); next.focus(); }
   }
-  return <section className={"el-card panel input-panel" + (drag ? " is-dragging" : "")} aria-labelledby="inputHeading">
+  return <section ref={panelRef} tabIndex={-1} className={"el-card panel input-panel" + (drag ? " is-dragging" : "")} aria-labelledby="inputHeading">
     <header className="panel-head el-card__header">
       <h2 id="inputHeading">矩阵输入</h2>
       <div className="input-actions">
@@ -225,16 +227,19 @@ function MatrixDisplay({ matrix }) {
     {matrix.map((row, i) => row.map((value, j) => <span key={i + "," + j}>{value}</span>))}
   </div>;
 }
-function Results({ result, issue, op, matrix, copy, animated }) {
+function Results({ panelRef, result, issue, op, matrix, copy, animated, back }) {
   const formula = operations[op].formula;
   let explanation = result?.detail;
   if (result?.kind === "scalar") explanation = op === "det"
     ? (result.value === "0" ? "行列式为零，矩阵 A 不可逆。" : "行列式非零，矩阵 A 可逆。")
     : "矩阵 A 有 " + result.value + " 个线性无关的行。";
   if (result?.kind === "matrix") explanation = "结果为 " + result.matrix.length + " 行 " + result.matrix[0].length + " 列的矩阵。";
-  return <section className="el-card panel result-panel" aria-labelledby="resultHeading">
+  return <section ref={panelRef} tabIndex={-1} className="el-card panel result-panel" aria-labelledby="resultHeading">
     <header className="panel-head el-card__header"><h2 id="resultHeading">计算结果</h2>
-      <Button kind="text" symbol="copy" onClick={copy} disabled={!result}>复制</Button>
+      <div className="result-actions">
+        {(result || issue) && <Button kind="text" className="back-to-input" onClick={back}>返回输入</Button>}
+        <Button kind="text" symbol="copy" onClick={copy} disabled={!result}>复制</Button>
+      </div>
     </header>
     <div className="result-body el-card__body" aria-live="polite">
       {!result ? <div className={"result-empty " + (issue ? "invalid" : "")}><Icon name={issue ? "info" : "calculator"} />
@@ -267,6 +272,12 @@ function Steps({ steps, expanded, toggle }) {
     </li>)}</ol>
   </section>;
 }
+function revealPanel(panel) {
+  const element = panel.current;
+  if (!element) return;
+  element.focus({ preventScroll: true });
+  element.scrollIntoView({ block: "start" });
+}
 function App() {
   const [view, setView] = useState(savedView);
   const [page, setPage] = useState("work");
@@ -277,6 +288,7 @@ function App() {
   const [drag, setDrag] = useState(false);
   const [toast, setToast] = useState("");
   const timeout = useRef(null), fileControl = useRef(null), scannerKey = useRef(0);
+  const inputPanel = useRef(null), resultPanel = useRef(null);
   const { op, active, matrices, result, issue, animated } = view;
   const operation = operations[op];
   const targets = operation.second ? ["A", operation.second] : ["A"];
@@ -330,6 +342,7 @@ function App() {
   function compute() {
     const next = evaluate(op, matrices);
     setView(old => ({ ...old, ...next, animated: true }));
+    if (window.matchMedia("(max-width: 740px)").matches) requestAnimationFrame(() => revealPanel(resultPanel));
     if (!next.result) return;
     const B = operation.second ? clone(matrices[operation.second]) : undefined;
     const A = clone(matrices.A), sig = JSON.stringify([op,A,B]);
@@ -420,11 +433,11 @@ function App() {
           </div>
         </div></WorkHeading>
         <div className="worksheet">
-          <MatrixEditor target={active} matrix={matrices[active]} targets={targets} select={name => setView(old => ({ ...old, active:name }))}
+          <MatrixEditor panelRef={inputPanel} target={active} matrix={matrices[active]} targets={targets} select={name => setView(old => ({ ...old, active:name }))}
             edit={edit} replace={replace} text={target => setDialog({ name:"text", target })}
             scan={() => showScan()} drag={drag}
             clear={() => replace(active, matrices[active].map(row => row.map(() => "")))} calc={compute} toast={notify} />
-          <Results result={result} issue={issue} op={op} matrix={matrices.A} copy={copyResult} animated={animated} />
+          <Results panelRef={resultPanel} result={result} issue={issue} op={op} matrix={matrices.A} copy={copyResult} animated={animated} back={() => revealPanel(inputPanel)} />
         </div>
         <Steps steps={result?.steps} expanded={steps} toggle={() => setSteps(!steps)} />
       </> : <History history={history} restore={restore} clear={() => setDialog({ name:"clear-history" })} back={() => setPage("work")} />}
@@ -436,7 +449,7 @@ function App() {
     {dialog?.name === "scan" && <Scanner key={dialog.key} file={dialog.file} close={close} pick={pick}
       targets={importTargets} active={active} label={label} apply={(target,data) => { importMatrix(target,data); setPage("work"); close(); notify("已填入" + label(target)); }} />}
     {__CLANNAD_THEME__ && dialog?.name === "covers" && <Covers active={cover} change={chooseCover} close={close} />}
-    {dialog?.name === "operations" && <Modal title="切换运算" close={close}><OpCatalog current={op} choose={choose} /></Modal>}
+    {dialog?.name === "operations" && <Modal title="切换运算" close={close}><OpCatalog current={op} choose={choose} picker /></Modal>}
     {dialog?.name === "text" && <TextInput active={dialog.target} targets={importTargets} matrices={matrices} close={close} apply={importMatrix} />}
     {dialog?.name === "examples" && <Modal title="载入示例" close={close}><div className="rows-list">
       {samples.map(sample => <button key={sample.title} type="button" className="list-row" onClick={() => {
@@ -476,8 +489,15 @@ function TextInput({ active, targets, matrices, close, apply }) {
       e.currentTarget.requestSubmit();
     }
   }
-  return <Modal title="文本输入" close={close}>
-    <form onSubmit={submit} onKeyDown={handleKey}>
+  return <Modal title="文本输入" close={close} footer={<>
+    {error && <p className="field-error" id="inputTextError" role="alert">{error}</p>}
+    <div className="dialog-actions text-import-actions">
+      <kbd>{shortcut} + Enter</kbd>
+      <Button onClick={close}>取消</Button>
+      <Button kind="primary" type="submit" form="matrixTextForm">填入{label(target)}</Button>
+    </div>
+  </>}>
+    <form id="matrixTextForm" onSubmit={submit} onKeyDown={handleKey}>
       <p>用换行分行，用空格、逗号或 Tab 分列。可直接粘贴电子表格。</p>
       {targets.includes(augmentedTarget) && <div className="text-import-target">
         <label htmlFor="textTarget">填入</label>
@@ -491,12 +511,6 @@ function TextInput({ active, targets, matrices, close, apply }) {
         aria-describedby={error ? "inputTextError" : undefined} onChange={e => {
           setDrafts({ ...drafts, [target]: e.target.value }); setError("");
         }} />
-      {error && <p className="field-error" id="inputTextError" role="alert">{error}</p>}
-      <div className="dialog-actions text-import-actions">
-        <kbd>{shortcut} + Enter</kbd>
-        <Button onClick={close}>取消</Button>
-        <Button kind="primary" type="submit">填入{label(target)}</Button>
-      </div>
     </form>
   </Modal>;
 }
