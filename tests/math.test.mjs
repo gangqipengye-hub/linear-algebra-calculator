@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {calculate as calc, number, parseText, validateGrid} from "../dist/js/math.js";
+import {asText, calculate as calc, number, parseText, validateGrid} from "../dist/js/math.js";
 const A=[[2,1,0],[1,3,1],[0,1,2]];
 test("分数、小数和科学计数法保留精确值",()=>{
   assert.deepEqual(number("−.125"),[-1n,8n]);assert.deepEqual(number("1.2e-2"),[3n,250n]);
@@ -49,4 +49,52 @@ test("矛盾行与零方程",()=>{
 test("自由变量与参数解",()=>{
   assert.deepEqual(calc("solve",[[1,1,0],[0,1,1]],[[3],[4]]).expressions,["x₁ = -1 + t₁","x₂ = 4 − t₁","x₃ = t₁"]);
   assert.deepEqual(calc("solve",[[0,2,4,0]],[[6]]).expressions,["x₁ = t₁","x₂ = 3 − 2·t₂","x₃ = t₂","x₄ = t₃"]);
+});
+
+test("表格中显式的空单元格应提示原位置", () => {
+  for (const [text, position] of [
+    ["\t2\n\t3", /第 1 行第 1 列为空/],
+    ["1\t2\t3\n4\t\t6", /第 2 行第 2 列为空/],
+    ["1, 2,\n3, 4,", /第 1 行第 3 列为空/],
+    ["1 2， ，4", /第 1 行第 3 列为空/]
+  ]) assert.throws(() => parseText(text), position);
+  assert.deepEqual(parseText(" 1 / 2\t−3\r\n 4\t 5\r\n"), [["1/2","-3"],["4","5"]]);
+  assert.throws(() => parseText("1/\n2"), /第 1 行第 1 列/);
+});
+
+test("零空间以精确分数给出每个自由变量的基向量", () => {
+  const A = [[1,2,0,-1],[0,0,2,1]];
+  const result = calc("nullspace", A);
+  assert.deepEqual(result.vectors, [["-2","1","0","0"],["1","0","-1/2","1"]]);
+  assert.match(asText("nullspace", result), /v₂ = \(1, 0, -1\/2, 1\)ᵀ/);
+});
+
+test("列空间按主元列号从原矩阵提取基，包括消元换行的情况", () => {
+  const result = calc("colspace", [[0,0,2],[3,6,1]]);
+  assert.deepEqual(result.vectors, [["0","3"],["2","1"]]);
+  assert.match(result.steps.at(-1).body, /第 1、3 列/);
+});
+
+test("零维空间的基为空，零矩阵的零空间基为标准基", () => {
+  for (const [op, A] of [["nullspace", [[1],[2]]], ["colspace", [[0,0],[0,0]]]]) {
+    const result = calc(op, A);
+    assert.deepEqual(result.vectors, []);
+    assert.match(asText(op, result), /维数 0\n基为空集 ∅/);
+  }
+  assert.deepEqual(calc("nullspace", [[0,0]]).vectors, [["1","0"],["0","1"]]);
+});
+
+test("矩形与边界尺寸矩阵满足秩与零度关系，零空间基代回均为零", () => {
+  for (const [rows, cols] of [[1,1],[1,8],[8,1],[3,7],[7,3],[8,8]]) {
+    const A = Array.from({length: rows}, (_, i) => Array.from({length: cols}, (_, j) => (i + 2*j) % 3 - 1));
+    const kernel = calc("nullspace", A).vectors;
+    const image = calc("colspace", A).vectors;
+    assert.equal(cols, kernel.length + image.length);
+    assert.equal(image.length, Number(calc("rank", A).value));
+    if (kernel.length) assert.equal(Number(calc("rank", kernel).value), kernel.length);
+    if (image.length) assert.equal(Number(calc("rank", image).value), image.length);
+    for (const vector of kernel) {
+      assert.deepEqual(calc("multiply", A, vector.map(value => [value])).matrix, Array.from({length: rows}, () => ["0"]));
+    }
+  }
 });

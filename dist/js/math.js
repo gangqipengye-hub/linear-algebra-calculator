@@ -54,11 +54,19 @@ export function validateGrid(m, label="矩阵", maxColumns=LIMIT) {
   });
 }
 export function parseText(text, maxColumns=LIMIT) {
-  let t = fullWidth(text).trim().replace(/\r\n?/g,"\n")
+  const t = fullWidth(text).replace(/\r\n?/g,"\n")
     .replace(/\]\s*,?\s*\[/g,"\n").replace(/[\[\](){}⎡⎤⎣⎦⎢⎥│|]/g," ")
-    .replace(/\s*\/\s*/g, "/").replace(/[;；]/g,"\n");
+    .replace(/ *\/ */g, "/").replace(/[;；]/g,"\n");
   if (!t.trim()) throw Error("请先输入矩阵。");
-  const matrix = t.split("\n").map(r=>r.trim()).filter(Boolean).map(r=>r.split(/[,，、\s]+/).filter(Boolean));
+  const rows = t.split("\n").filter(row => row.trim() || row.includes("\t"));
+  const matrix = rows.map((row, i) => {
+    const cells = [];
+    for (const field of row.split(/[,、\t]/)) {
+      if (!field.trim()) throw Error("第 " + (i + 1) + " 行第 " + (cells.length + 1) + " 列为空，请填写数值。");
+      cells.push(...field.trim().split(/\s+/));
+    }
+    return cells;
+  });
   validateGrid(matrix, "矩阵", maxColumns);
   return matrix;
 }
@@ -68,6 +76,8 @@ export const operations = {
   multiply:{name:"矩阵乘法",formula:"A × B",icon:"multiply",second:"B"},
   solve:{name:"线性方程组",formula:"Ax = b",icon:"solve",second:"b"},
   rank:{name:"矩阵的秩",formula:"rank(A)",icon:"rank"},
+  nullspace:{name:"零空间",formula:"ker(A)",icon:"rows"},
+  colspace:{name:"列空间",formula:"Col(A)",icon:"rows"},
   rref:{name:"行最简形",formula:"rref(A)",icon:"rows"},
   transpose:{name:"转置",formula:"Aᵀ",icon:"transpose"},
   add:{name:"矩阵加法",formula:"A + B",icon:"plus",second:"B"},
@@ -97,6 +107,37 @@ function eliminate(matrix, pivotColumns, reduced=true) {
   return {m,pivots,steps,product:swaps%2?neg(product):product,swaps};
 }
 const dot=(a,b)=>a.reduce((s,v,i)=>add(s,mul(v,b[i])),zero);
+const freeColumns = (columns, pivots) => Array.from({length: columns}, (_, j) => j).filter(j => !pivots.includes(j));
+
+function subspace(op, A) {
+  const columns = A[0].length;
+  const kernel = op === "nullspace";
+  const { m, pivots, steps } = eliminate(A, columns, kernel);
+  let vectors, detail;
+  if (kernel) {
+    const free = freeColumns(columns, pivots);
+    vectors = free.map(column => {
+      const vector = Array(columns).fill(zero);
+      vector[column] = one;
+      pivots.forEach((pivot, row) => { vector[pivot] = neg(m[row][column]); });
+      return vector;
+    });
+    detail = free.length ? "这些基向量的全部线性组合构成 Ax = 0 的解集。" : "Ax = 0 只有零解，零空间的基为空集。";
+    steps.push({ title: "求齐次方程组的基础解系", body: free.length
+      ? "自由变量为 " + free.map(X).join("、") + "。依次将一个自由变量设为 1，其余设为 0，解出主元变量。"
+      : "每列都有主元，所有未知量都等于 0。" });
+  } else {
+    vectors = pivots.map(j => col(A, j));
+    detail = pivots.length ? "这些基向量张成矩阵 A 的列空间。" : "所有列都是零向量，列空间的基为空集。";
+    steps.push({ title: "从原矩阵取基向量", body: pivots.length
+      ? "主元位于第 " + pivots.map(j => j + 1).join("、") + " 列。按相同列号取原矩阵 A 的列向量。"
+      : "矩阵没有主元列，列空间只含零向量。" });
+  }
+  return { kind: "basis", value: "维数 " + vectors.length, vectors: formatted(vectors), detail, steps };
+}
+const vectorText = (vector, i) => "v" + subscript(i + 1) + " = (" + vector.join(", ") + ")ᵀ";
+export const basisLines = result => result.vectors.length ? result.vectors.map(vectorText) : ["基为空集 ∅"];
+
 function parameterExpression(constant, terms) {
   const parts=[];
   if(nz(constant)) parts.push(fmt(constant));
@@ -116,6 +157,7 @@ export function calculate(op, rawA, rawB) {
   if((op==="det"||op==="inverse") && rows!==cols)throw Error("此运算需要方阵。请将矩阵 A 的行数和列数设为相同。");
   const scalar=(v,steps)=>({kind:"scalar",value:String(v),steps});
   const matrix=(m,steps)=>({kind:"matrix",matrix:formatted(m),steps});
+  if (op === "nullspace" || op === "colspace") return subspace(op, A);
   if(op==="det"){
     const e=eliminate(A,cols,false);
     const d=e.pivots.length===rows?e.product:zero;
@@ -151,7 +193,7 @@ export function calculate(op, rawA, rawB) {
   const steps=[{title:"构造增广矩阵 [A | b]",body:"前面的列是各未知量的系数，最后一列是方程右侧的常数。"},...e.steps];
   const bad=e.m.find(r=>r.slice(0,cols).every(v=>!nz(v)) && nz(r[cols]));
   if(bad)return {kind:"message",value:"无解",detail:"消元后得到矛盾等式 0 = "+fmt(bad[cols])+"。",steps};
-  const free=Array.from({length:cols},(_,i)=>i).filter(j=>!e.pivots.includes(j));
+  const free=freeColumns(cols,e.pivots);
   const expressions=[];
   for(let j=0;j<cols;j++){
     const r=e.pivots.indexOf(j);
@@ -163,6 +205,7 @@ export function calculate(op, rawA, rawB) {
   return {kind:"solution",value:free.length?"无穷多解":"唯一解",expressions,detail,steps};
 }
 export function asText(op,result){
+  if (result.kind === "basis") return [operations[op].formula + " · " + result.value, ...basisLines(result), result.detail].join("\n");
   const value=result.matrix?result.matrix.map(r=>r.join("\t")).join("\n"):result.value;
   return operations[op].formula+(result.matrix?" =\n":" = ")+value+(result.expressions?"\n"+result.expressions.join("\n"):"")+(result.detail?"\n"+result.detail:"");
 }

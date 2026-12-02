@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { GlassSurface, Scalar } from "app-effects";
-import { LIMIT, operations, calculate, validateGrid, parseText, asText } from "../dist/js/math.js";
+import { LIMIT, operations, calculate, validateGrid, parseText, asText, basisLines } from "../dist/js/math.js";
 import { Button, Icon, Modal, Select, Tag, TextArea } from "./ui.jsx";
 import { Scanner } from "./scanner.jsx";
 import { augmentedTarget, readDraft, splitAugmented } from "./workbench.mjs";
@@ -36,7 +36,7 @@ function savedCover() {
 const groups = [
   { name: "矩阵属性", items: ["det", "rank"] },
   { name: "矩阵运算", items: ["inverse", "transpose", "multiply", "add", "subtract"] },
-  { name: "线性系统", items: ["rref", "solve"] }
+  { name: "线性系统", items: ["rref", "solve", "nullspace", "colspace"] }
 ];
 const meta = {
   det: ["|A|", "计算方阵的行列式，并查看每一步行变换。"],
@@ -47,10 +47,13 @@ const meta = {
   add: ["+", "将两个同型矩阵中位置相同的元素相加。"],
   subtract: ["−", "将矩阵 A 中的各个元素减去 B 中对应的元素。"],
   rref: ["R", "通过高斯–约旦消元得到行最简形。"],
+  nullspace: ["ker", "求齐次方程组 Ax = 0 的基础解系和零空间维数。"],
+  colspace: ["Col", "找出原矩阵中构成列空间一组基的列，并计算维数。"],
   solve: ["Ax", "输入系数矩阵 A 和常数列 b，求解线性方程组。"]
 };
 const samples = [
   { title: "对称矩阵的行列式", note: "三阶方阵 · 整数", op: "det", A: [["2","1","0"],["1","3","1"],["0","1","2"]] },
+  { title: "求齐次方程组的基础解系", note: "四个未知数 · 两个自由变量", op: "nullspace", A: [["1","2","0","-1"],["0","0","2","1"]] },
   { title: "求二阶矩阵的逆", note: "二阶方阵 · 分数结果", op: "inverse", A: [["4","1"],["2","3"]] },
   { title: "两个矩阵相乘", note: "2 × 3 与 3 × 2", op: "multiply", A: [["1","2","3"],["0","-1","2"]], B: [["2","0"],["1","3"],["4","-1"]] },
   { title: "解二元方程组", note: "两个方程 · 唯一解", op: "solve", A: [["2","1"],["1","-1"]], b: [["5"],["1"]] },
@@ -160,7 +163,7 @@ function MatrixEditor({ target, matrix, targets, select, edit, replace, text, sc
   const grid = useRef(null);
   function paste(e) {
     if ([...e.clipboardData.items].some(i => i.type.startsWith("image/"))) return;
-    const content = e.clipboardData.getData("text/plain").trim();
+    const content = e.clipboardData.getData("text/plain");
     if (!/[\n\t;,，；]|\d\s+[+\-.\d]/.test(content)) return;
     e.preventDefault();
     try { replace(target, parseText(content)); toast("已导入" + label(target)); }
@@ -229,6 +232,8 @@ function Results({ result, issue, op, matrix, copy, animated }) {
         <div className="result-box">
           {result.kind === "scalar" && <div className="formula-result"><span>{formula} =</span><Scalar value={result.value} animated={animated} /></div>}
           {result.kind === "matrix" && <div className="formula-result"><span>{formula} =</span><MatrixDisplay matrix={result.matrix} /></div>}
+          {result.kind === "basis" && <div className="solution"><strong>{result.value}</strong>
+            {basisLines(result).map(line => <div key={line}>{line}</div>)}</div>}
           {(result.kind === "message" || result.kind === "solution") && <div className="solution">
             <strong>{result.value}</strong>{result.expressions?.map(line => <div key={line}>{line}</div>)}</div>}
         </div>
@@ -447,7 +452,7 @@ function TextInput({ active, targets, matrices, close, apply }) {
   const text = useRef(null);
   const augmented = target === augmentedTarget;
   const current = augmented ? matrices.A.map((row, i) => [...row, ...matrices.b[i]]) : matrices[target];
-  const draft = drafts[target] ?? current.map(row => row.join("  ")).join("\n");
+  const draft = drafts[target] ?? current.map(row => row.join("\t")).join("\n");
   useEffect(() => { text.current.focus(); text.current.select(); }, []);
   return <Modal title="文本输入" close={close}>
     <p>每行代表矩阵的一行。用空格、逗号或 Tab 分列，也可以直接粘贴电子表格。</p>

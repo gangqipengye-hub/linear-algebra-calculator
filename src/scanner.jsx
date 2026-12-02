@@ -145,7 +145,7 @@ export function Scanner({ file, close, pick, targets, active, label, apply }) {
             }))}
           </div>
           <Button kind="text" symbol="text" onClick={() => {
-            setDraft(values.map(row => row.join(" ")).join("\n")); setMode("text");
+            setDraft(values.map(row => row.join("\t")).join("\n")); setMode("text");
           }}>按文本编辑行列</Button>
         </>}
         {mode === "text" && <TextArea aria-label="识别结果文本" spellCheck={false}
