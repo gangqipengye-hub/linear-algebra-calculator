@@ -1,6 +1,6 @@
 # 矩阵工坊
 
-一个可以在手机和电脑浏览器使用的中文线性代数计算器。截图识别、分数运算和历史记录都在当前设备上完成。
+一个可以在手机和电脑浏览器使用的中文线性代数计算器。界面以《CLANNAD》的春日氛围为灵感，使用原创樱花坡道插画。截图识别、分数运算和历史记录都在当前设备上完成。
 
 ## 本地运行
 
@@ -28,9 +28,18 @@ python -m http.server 4173 --bind 127.0.0.1 --directory dist
 
 ## 试用截图识别
 
-在桌面的运算目录或手机的「切换运算」菜单中点击「截图识别」，再点击「试用示例截图」。也可以上传 `dist/assets/example-matrix.png`。该图包含负数和分数，正常填入后行列式为 11。
+点击截图导入区域左侧的扫描图标，再点击「试用示例截图」。也可以上传 `dist/assets/example-matrix.png`。该图包含负数和分数，正常填入后行列式为 11。
 
 识别针对排布清楚的印刷数字矩阵。字迹模糊、手写公式、上下排版的分数和整页文字建议先裁剪，再核对或手动输入。对数值存疑的格子会标黄。截图只在当前页面中处理，历史记录只保存按下计算时的数值。
+
+## 修改界面
+
+```sh
+npm ci
+npm run build
+```
+
+React 前端用 esbuild 构建。构建时会从固定版本的 React Bits 下载并校验 Glass Surface 和 Counter。磨砂分段导航使用 Glass Surface，六位以内的整数结果使用 Counter。分数和较大的整数按原值显示。运行预构建版本无需访问 npm 或 React Bits。
 
 ## 验证
 
@@ -44,10 +53,11 @@ npm test
 
 | 路径 | 用途 |
 | --- | --- |
-| `dist/index.html`、`dist/style.css` | 工作台与响应式布局 |
+| `src/workspace.jsx`、`src/ui.jsx` | React 工作台、导航与通用控件 |
+| `dist/index.html`、`dist/style.css` | 入口与春日主题布局 |
 | `dist/js/math.js` | 有理数运算、矩阵消元与步骤 |
-| `dist/js/ocr.js`、`dist/js/scanner-ui.js` | 图像分割、数字识别、框选与校对 |
+| `dist/js/ocr.js`、`src/scanner.jsx` | 图像分割、数字识别、框选与校对 |
 | `dist/ocr/` | 随包提供的 Tesseract.js 7.0.0、Tesseract.js-core 7.0.0 和英文数字识别模型 |
-| `dist/ocr/licenses/` | 第三方软件和模型的许可声明 |
+| `dist/licenses/`、`dist/ocr/licenses/` | 第三方组件、引擎和模型的许可声明 |
 | `scripts/serve.mjs` | 本地静态服务 |
 | `tests/` | 无外部依赖的回归测试 |
