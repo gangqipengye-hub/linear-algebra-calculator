@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import GlassSurface from "../.react-bits/GlassSurface.jsx";
 import Counter from "../.react-bits/Counter.jsx";
 import { LIMIT, operations, calculate, validateGrid, parseText, asText } from "../dist/js/math.js";
-import { Button, Icon, Modal } from "./ui.jsx";
+import { Button, Icon, Modal, Select, Tag, TextArea } from "./ui.jsx";
 import { Scanner } from "./scanner.jsx";
 
 const rowsOf = (n, fn) => Array.from({ length: n }, (_, i) => fn(i));
@@ -106,12 +106,12 @@ function ImportStrip({ drag, pick, open }) {
 }
 function Dimensions({ matrix, locked, change, target }) {
   return <div className="dimensions">
-    <select aria-label={label(target) + "行数"} value={matrix.length} disabled={locked} onChange={e => change(+e.target.value, matrix[0].length)}>
+    <Select aria-label={label(target) + "行数"} value={matrix.length} disabled={locked} onChange={e => change(+e.target.value, matrix[0].length)}>
       {rowsOf(LIMIT, i => <option key={i} value={i+1}>{i+1} 行</option>)}
-    </select><span aria-hidden="true">×</span>
-    <select aria-label={label(target) + "列数"} value={matrix[0].length} disabled={locked} onChange={e => change(matrix.length, +e.target.value)}>
+    </Select><span aria-hidden="true">×</span>
+    <Select aria-label={label(target) + "列数"} value={matrix[0].length} disabled={locked} onChange={e => change(matrix.length, +e.target.value)}>
       {rowsOf(LIMIT, i => <option key={i} value={i+1}>{i+1} 列</option>)}
-    </select>
+    </Select>
   </div>;
 }
 function MatrixEditor({ target, matrix, targets, select, edit, replace, text, clear, calc, toast }) {
@@ -129,14 +129,14 @@ function MatrixEditor({ target, matrix, targets, select, edit, replace, text, cl
     const next = grid.current.querySelector('[data-row="' + (i + (e.key === "ArrowUp" || e.shiftKey ? -1 : 1)) + '"][data-column="' + j + '"]');
     if (next) { e.preventDefault(); next.focus(); }
   }
-  return <section className="panel input-panel" aria-labelledby="inputHeading">
-    <header className="panel-head"><h2 id="inputHeading"><span className="panel-icon"><Icon name="grid" /></span>矩阵输入</h2>
+  return <section className="el-card panel input-panel" aria-labelledby="inputHeading">
+    <header className="panel-head el-card__header"><h2 id="inputHeading"><span className="panel-icon"><Icon name="grid" /></span>矩阵输入</h2>
       <Button kind="text" symbol="text" onClick={text}>文本输入</Button>
     </header>
-    <div className="input-body">
+    <div className="input-body el-card__body">
       <div className="matrix-toolbar">
         <div className="matrix-targets" aria-label="当前编辑的矩阵">
-          {targets.map(name => <button type="button" key={name} aria-pressed={target === name} onClick={() => select(name)}>{label(name)}</button>)}
+          {targets.map(name => <Button key={name} kind={target === name ? "soft" : "neutral"} aria-pressed={target === name} onClick={() => select(name)}>{label(name)}</Button>)}
         </div>
         <Dimensions target={target} matrix={matrix} locked={target === "b"} change={(r,c) => replace(target, resize(matrix,r,c))} />
       </div>
@@ -178,11 +178,11 @@ function Results({ result, issue, op, matrix, copy, animated }) {
     ? (result.value === "0" ? "行列式为零，矩阵 A 不可逆。" : "行列式非零，矩阵 A 可逆。")
     : "矩阵 A 有 " + result.value + " 个线性无关的行。";
   if (result?.kind === "matrix") explanation = "结果为 " + result.matrix.length + " 行 " + result.matrix[0].length + " 列的矩阵。";
-  return <section className="panel result-panel" aria-labelledby="resultHeading">
-    <header className="panel-head"><h2 id="resultHeading"><span className="panel-icon result-icon"><Icon name="result" /></span>计算结果</h2>
+  return <section className="el-card panel result-panel" aria-labelledby="resultHeading">
+    <header className="panel-head el-card__header"><h2 id="resultHeading"><span className="panel-icon result-icon"><Icon name="result" /></span>计算结果</h2>
       <Button kind="text" symbol="copy" onClick={copy} disabled={!result}>复制</Button>
     </header>
-    <div className="result-body" aria-live="polite">
+    <div className="result-body el-card__body" aria-live="polite">
       {!result ? <div className={"result-empty " + (issue ? "invalid" : "")}><Icon name={issue ? "info" : "calculator"} />
         <strong>{issue ? "请检查矩阵" : "输入已更新"}</strong><p>{issue || "点击「开始计算」查看当前矩阵的结果。"}</p>
       </div> : <>
@@ -201,9 +201,9 @@ function Results({ result, issue, op, matrix, copy, animated }) {
 }
 function Steps({ steps, expanded, toggle }) {
   if (!steps?.length) return null;
-  return <section className="panel steps-panel">
+  return <section className="el-card panel steps-panel">
     <button type="button" className="steps-toggle" aria-controls="stepList" aria-expanded={expanded} onClick={toggle}>
-      <span><span className="panel-icon step-icon"><Icon name="layers" /></span><strong>计算步骤</strong><small>{steps.length} 步</small></span>
+      <span><span className="panel-icon step-icon"><Icon name="layers" /></span><strong>计算步骤</strong><Tag className="step-count">{steps.length} 步</Tag></span>
       <span className="steps-action">{expanded ? "收起" : "展开"}<Icon name="chevDown" /></span>
     </button>
     <ol id="stepList" hidden={!expanded}>{steps.map((step, i) => <li key={i}>
@@ -325,7 +325,7 @@ function App() {
     <a className="skip" href="#main">跳到计算器</a>
     <Header page={page} show={setPage} help={() => setDialog({ name:"help" })} />
     <div className={"layout " + (page === "history" ? "history-layout" : "")}>
-      {page === "work" && <aside className="desktop-sidebar panel">
+      {page === "work" && <aside className="el-card desktop-sidebar panel">
         <div className="catalog-head"><h2><Icon name="sliders" />运算目录</h2></div>
         <OpCatalog current={op} choose={choose} />
         <div className="catalog-foot"><Icon name="shield" />截图在此设备上处理</div>
@@ -334,7 +334,7 @@ function App() {
       {page === "work" ? <>
         <div className="work-heading"><div>
           <div className="mobile-row"><Button kind="soft" symbol="sliders" onClick={() => setDialog({ name:"operations" })}>切换运算</Button></div>
-          <div className="title-line"><h1>{operation.name}</h1><span className="formula-tag">{operation.formula}</span></div>
+          <div className="title-line"><h1>{operation.name}</h1><Tag kind="primary" className="formula-tag">{operation.formula}</Tag></div>
           <p>{meta[op][1]}</p>
         </div><Button symbol="book" className="example-button" onClick={() => setDialog({ name:"examples" })}>载入示例</Button></div>
         <ImportStrip drag={drag} pick={pick} open={() => showScan()} />
@@ -363,7 +363,7 @@ function App() {
       }}><OpIcon op={sample.op} /><span><strong>{sample.title}</strong><small>{sample.note}</small></span><Icon name="chevRight" /></button>)}
     </div></Modal>}
     {dialog?.name === "copy" && <Modal title="复制计算结果" close={close}>
-      <textarea className="text-area" aria-label="可复制的计算结果" readOnly value={dialog.text} autoFocus onFocus={e => e.target.select()} />
+      <TextArea aria-label="可复制的计算结果" readOnly value={dialog.text} autoFocus onFocus={e => e.target.select()} />
     </Modal>}
     {dialog?.name === "clear-history" && <Modal title="清空计算历史" close={close}>
       <p>将删除此浏览器保存的 {history.length} 条计算记录。</p>
@@ -381,7 +381,7 @@ function TextInput({ target, initial, close, apply }) {
   return <Modal title="文本输入" close={close}>
     <p>每行代表矩阵的一行。用空格、逗号或 Tab 分列，也可以直接粘贴电子表格。</p>
     <label className="field-label" htmlFor="inputText">{label(target)}</label>
-    <textarea ref={text} id="inputText" className="text-area" spellCheck={false} value={draft} onChange={e => {setDraft(e.target.value);setError("");}} />
+    <TextArea ref={text} id="inputText" spellCheck={false} value={draft} onChange={e => {setDraft(e.target.value);setError("");}} />
     {error && <p className="field-error" role="alert">{error}</p>}
     <div className="dialog-actions"><Button onClick={close}>取消</Button><Button kind="primary" onClick={() => {
       try { apply(target,parseText(draft));close(); } catch (cause) {setError(cause.message);}
@@ -392,13 +392,13 @@ function History({ history, restore, clear, back }) {
   return <>
     <div className="work-heading"><div><h1>计算历史</h1><p>最近 30 次计算保存在此浏览器，可重新打开查看。</p></div>
       {!!history.length && <Button symbol="trash" onClick={clear}>清空历史</Button>}</div>
-    {history.length ? <div className="panel rows-list history-list">
+    {history.length ? <div className="el-card panel rows-list history-list">
       {history.map((item,i) => <button type="button" key={item.sig || i} className="list-row" onClick={() => restore(item)}>
         <OpIcon op={item.op} /><span><strong>{operations[item.op].name}</strong>
           <small>{new Date(item.at).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"})} · {item.A.length} × {item.A[0]?.length ?? 0}</small></span>
         <span className="history-value">{item.summary}</span><Icon name="chevRight" />
       </button>)}
-    </div> : <div className="panel history-empty"><Icon name="clock" /><h2>这里还没有计算记录</h2>
+    </div> : <div className="el-card panel history-empty"><Icon name="clock" /><h2>这里还没有计算记录</h2>
       <p>在工作台点击「开始计算」后，可以在这里重新打开。</p><Button onClick={back}>返回工作台</Button></div>}
   </>;
 }

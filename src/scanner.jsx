@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { parseText, validateGrid } from "../dist/js/math.js";
 import { imageCanvas, recognizeCanvas } from "../dist/js/ocr.js";
-import { Button, Icon, Modal } from "./ui.jsx";
+import { Button, Icon, Modal, Select, Status, TextArea } from "./ui.jsx";
 
 const maxFileSize = 24 * 1024 * 1024;
 const example = new URL("../assets/example-matrix.png", import.meta.url).href;
@@ -120,32 +120,32 @@ export function Scanner({ file, close, pick, targets, active, label, apply }) {
       </section>
       <section className="review-pane">
         <div className="review-head"><h3>识别结果</h3><label className="small">填入
-          <select aria-label="识别结果填入位置" value={target} onChange={e => setTarget(e.target.value)}>
+          <Select aria-label="识别结果填入位置" value={target} onChange={e => setTarget(e.target.value)}>
             {targets.map(name => <option key={name} value={name}>{label(name)}</option>)}
-          </select>
+          </Select>
         </label></div>
-        <p className="ocr-status" role="status">{status}</p>
+        <Status>{status}</Status>
         {mode === "grid" && <>
           <div className="review-grid" style={{ gridTemplateColumns: "repeat(" + columns + ",minmax(40px,1fr))" }}>
             {values.flatMap((row, i) => Array.from({ length: columns }, (_, j) => {
               const id = i + "," + j;
               if (j >= row.length) return <span key={id} />;
-              return <input key={id} type="text" autoComplete="off" spellCheck={false} maxLength={40}
-                value={row[j]} className={warnings.includes(id) ? "uncertain" : ""}
+              return <div className={"el-input" + (warnings.includes(id) ? " uncertain" : "")} key={id}><div className="el-input__wrapper"><input
+                className="el-input__inner" type="text" autoComplete="off" spellCheck={false} maxLength={40} value={row[j]}
                 aria-label={"识别矩阵 第 " + (i + 1) + " 行第 " + (j + 1) + " 列"}
                 onChange={e => {
                   const value = e.target.value;
                   setValues(old => old.map((r, ri) => ri === i ? r.map((v, ci) => ci === j ? value : v) : r));
                   setWarnings(old => old.filter(key => key !== id));
                   setError("");
-                }} />;
+                }} /></div></div>;
             }))}
           </div>
           <Button kind="text" symbol="text" onClick={() => {
             setDraft(values.map(row => row.join(" ")).join("\n")); setMode("text");
           }}>按文本编辑行列</Button>
         </>}
-        {mode === "text" && <textarea className="text-area" aria-label="识别结果文本" spellCheck={false}
+        {mode === "text" && <TextArea aria-label="识别结果文本" spellCheck={false}
           value={draft} onChange={e => { setDraft(e.target.value); setError(""); }}
           placeholder="每行一行，空格分列" />}
         {error && <p className="field-error" role="alert">{error}</p>}

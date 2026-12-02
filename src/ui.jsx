@@ -1,5 +1,13 @@
 import { useEffect, useRef } from "react";
 import { icon } from "../dist/js/icons.js";
+import "element-plus/theme-chalk/base.css";
+import "element-plus/theme-chalk/el-button.css";
+import "element-plus/theme-chalk/el-select.css";
+import "element-plus/theme-chalk/el-input.css";
+import "element-plus/theme-chalk/el-tag.css";
+import "element-plus/theme-chalk/el-card.css";
+import "element-plus/theme-chalk/el-alert.css";
+import "element-plus/theme-chalk/el-dialog.css";
 
 const added = {
   calculator: '<rect x="4.5" y="3" width="15" height="18" rx="3"/><path d="M8 8h8M8 12h1m6 0h1m-8 4h1m6 0h1"/>',
@@ -15,10 +23,43 @@ export function Icon({ name, className = "" }) {
     : icon(name);
   return <span className={"icon " + className} aria-hidden="true" dangerouslySetInnerHTML={{ __html: html }} />;
 }
-export function Button({ children, symbol, className = "", kind = "neutral", ...props }) {
-  return <button type="button" className={"button " + kind + " " + className} {...props}>
-    {symbol && <Icon name={symbol} />}{children}
+const buttonTypes = {
+  neutral: "",
+  primary: "el-button--primary",
+  soft: "el-button--primary is-plain",
+  text: "is-text",
+  "icon-button": "is-circle icon-button",
+  danger: "el-button--danger is-plain"
+};
+
+export function Button({ children, symbol, className = "", kind = "neutral", disabled = false, ...props }) {
+  return <button type="button" disabled={disabled} {...props}
+    className={["el-button", buttonTypes[kind], disabled && "is-disabled", className].filter(Boolean).join(" ")}>
+    {symbol && <Icon name={symbol} className="el-icon" />}
+    {children && <span>{children}</span>}
   </button>;
+}
+export function Select({ disabled = false, children, ...props }) {
+  return <span className="el-select compact-select">
+    <span className={"el-select__wrapper" + (disabled ? " is-disabled" : "")}>
+      <select disabled={disabled} {...props}>{children}</select>
+      <span className="el-select__suffix"><Icon name="chevDown" className="el-icon" /></span>
+    </span>
+  </span>;
+}
+export function TextArea(props) {
+  return <div className="el-textarea"><textarea className="el-textarea__inner" {...props} /></div>;
+}
+export function Tag({ children, className = "", kind = "info" }) {
+  return <span className={"el-tag el-tag--" + kind + " el-tag--light el-tag--small " + className}>
+    <span className="el-tag__content">{children}</span>
+  </span>;
+}
+export function Status({ children }) {
+  return <div className="el-alert el-alert--info is-light ocr-status" role="status">
+    <Icon name="info" className="el-alert__icon" />
+    <div className="el-alert__content">{children}</div>
+  </div>;
 }
 export function Modal({ title, close, wide, children }) {
   const ref = useRef(null);
@@ -30,11 +71,11 @@ export function Modal({ title, close, wide, children }) {
   return <dialog ref={ref} className={wide ? "wide" : ""} aria-labelledby="dialogTitle"
     onCancel={e => { e.preventDefault(); close(); }}
     onClick={e => { if (e.target === ref.current) close(); }}>
-    <div className="dialog-panel">
-      <header className="dialog-head"><h2 id="dialogTitle">{title}</h2>
+    <div className="dialog-panel el-dialog">
+      <header className="dialog-head el-dialog__header"><h2 id="dialogTitle" className="el-dialog__title">{title}</h2>
         <Button kind="icon-button" symbol="close" onClick={close} aria-label="关闭" />
       </header>
-      <div className="dialog-body">{children}</div>
+      <div className="dialog-body el-dialog__body">{children}</div>
     </div>
   </dialog>;
 }

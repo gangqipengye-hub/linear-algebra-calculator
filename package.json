@@ -13,6 +13,7 @@
     "react-dom": "19.1.1"
   },
   "devDependencies": {
+    "element-plus": "2.14.9",
     "esbuild": "0.25.12"
   }
 }
