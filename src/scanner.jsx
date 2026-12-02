@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { parseText, validateGrid } from "../dist/js/math.js";
+import { LIMIT, parseText, validateGrid } from "../dist/js/math.js";
 import { imageCanvas, recognizeCanvas } from "../dist/js/ocr.js";
 import { Button, Icon, Modal, Select, Status, TextArea } from "./ui.jsx";
+import { augmentedTarget } from "./workbench.mjs";
 
 const maxFileSize = 24 * 1024 * 1024;
 const example = new URL("../assets/example-matrix.png", import.meta.url).href;
@@ -50,7 +51,7 @@ export function Scanner({ file, close, pick, targets, active, label, apply }) {
       try {
         const record = await recognizeCanvas(imageCanvas(img, selection), (stage, progress) => {
           if (current()) setStatus(stage + (progress === null ? "…" : " " + progress + "%"));
-        });
+        }, targets.includes(augmentedTarget) ? LIMIT + 1 : LIMIT);
         if (!current()) return;
         const columns = Math.max(...record.values.map(r => r.length));
         const ragged = record.values.some(r => r.length !== columns);
@@ -76,8 +77,9 @@ export function Scanner({ file, close, pick, targets, active, label, apply }) {
   }
   function accept() {
     try {
-      const data = mode === "text" ? parseText(draft) : values;
-      validateGrid(data);
+      const maxColumns = target === augmentedTarget ? LIMIT + 1 : LIMIT;
+      const data = mode === "text" ? parseText(draft, maxColumns) : values;
+      validateGrid(data, "矩阵", maxColumns);
       apply(target, data);
     } catch (cause) { setError(cause.message); }
   }
@@ -120,10 +122,11 @@ export function Scanner({ file, close, pick, targets, active, label, apply }) {
       </section>
       <section className="review-pane">
         <div className="review-head"><h3>识别结果</h3><label className="small">填入
-          <Select aria-label="识别结果填入位置" value={target} onChange={e => setTarget(e.target.value)}>
+          <Select aria-label="识别结果填入位置" value={target} onChange={e => { setTarget(e.target.value); setError(""); }}>
             {targets.map(name => <option key={name} value={name}>{label(name)}</option>)}
           </Select>
         </label></div>
+        {target === augmentedTarget && <p className="small">最后一列填入向量 b，其余各列填入矩阵 A。</p>}
         <Status>{status}</Status>
         {mode === "grid" && <>
           <div className="review-grid" style={{ gridTemplateColumns: "repeat(" + columns + ",minmax(40px,1fr))" }}>

@@ -58,7 +58,7 @@ function bands(indices,mergeGap){
   }
   return groups;
 }
-export function segment(rgba,w,h){
+export function segment(rgba,w,h,maxColumns=LIMIT){
   const hist=new Uint32Array(256),gray=new Uint8Array(w*h),mask=new Uint8Array(w*h);
   for(let i=0;i<gray.length;i++){
     const p=i*4,a=rgba[p+3]/255;
@@ -95,7 +95,7 @@ export function segment(rgba,w,h){
     .map(g=>({x:g.lo,y:Math.min(...g.items.map(b=>b.y0)),w:g.hi-g.lo+1,
       h:Math.max(...g.items.map(b=>b.y1))-Math.min(...g.items.map(b=>b.y0))+1,
       parts:g.items.sort((a,b)=>a.x0-b.x0),rowLo:rows[i].lo,rowHi:rows[i].hi})));
-  if(!grid.length || grid.length>LIMIT || grid.some(row=>row.length>LIMIT))throw Error("请在原图上框选一个矩阵再识别，每个矩阵最多 8 行、8 列。");
+  if(!grid.length || grid.length>LIMIT || grid.some(row=>row.length>maxColumns))throw Error(`请在原图上框选一个矩阵再识别，最多 ${LIMIT} 行、${maxColumns} 列。`);
   return {mask,w,h,typical,grid};
 }
 const NX=18,NY=26;
@@ -220,9 +220,9 @@ function worker(){
   }
   return workerPromise;
 }
-export async function recognizeCanvas(canvas,onProgress=()=>{}){
+export async function recognizeCanvas(canvas,onProgress=()=>{},maxColumns=LIMIT){
   const ctx=canvas.getContext("2d",{willReadFrequently:true}),rgba=ctx.getImageData(0,0,canvas.width,canvas.height).data;
-  const seg=segment(rgba,canvas.width,canvas.height),pack=prepareSheet(seg);
+  const seg=segment(rgba,canvas.width,canvas.height,maxColumns),pack=prepareSheet(seg);
   report=(stage,p)=>onProgress(stage==="recognizing text"?"正在识别数字":"正在加载本机识别引擎",stage==="recognizing text"?Math.round(p*100):null);
   let timer,w;
   try{

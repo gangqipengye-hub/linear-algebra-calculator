@@ -1,18 +1,37 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import GlassSurface from "../.react-bits/GlassSurface.jsx";
-import Counter from "../.react-bits/Counter.jsx";
+import { GlassSurface, Scalar } from "app-effects";
 import { LIMIT, operations, calculate, validateGrid, parseText, asText } from "../dist/js/math.js";
 import { Button, Icon, Modal, Select, Tag, TextArea } from "./ui.jsx";
 import { Scanner } from "./scanner.jsx";
+import { augmentedTarget, readDraft, splitAugmented } from "./workbench.mjs";
 
 const rowsOf = (n, fn) => Array.from({ length: n }, (_, i) => fn(i));
 const clone = m => m.map(row => row.slice());
 const resize = (m, rows, cols) => rowsOf(rows, i => rowsOf(cols, j => m[i]?.[j] ?? "0"));
-const label = name => name === "b" ? "向量 b" : "矩阵 " + name;
+const label = name => name === augmentedTarget ? "增广矩阵 [A | b]" : name === "b" ? "向量 b" : "矩阵 " + name;
 const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
 const storeKey = "matrixstudio.history.v1";
-const counterFormat = { useGrouping: false };
+const draftKey = "matrixstudio.draft.v1";
+const coverKey = "matrixstudio.cover.v1";
+const covers = [
+  { id: "cover", name: "白底群像" },
+  { id: "sakura", name: "樱花树下" },
+  { id: "festival", name: "祭典摊位" },
+  { id: "hallway", name: "校园走廊" },
+  { id: "dango", name: "团子大家族" },
+  { id: "summer", name: "夏日合影" }
+];
+const coverSource = id => "./assets/clannad-" + id + ".webp?v=2";
+const kotomiArt = { "--kotomi-art": `url("${coverSource("summer")}")` };
+
+function savedCover() {
+  try {
+    const id = localStorage.getItem(coverKey);
+    if (covers.some(cover => cover.id === id)) return id;
+  } catch {}
+  return "summer";
+}
 
 const groups = [
   { name: "矩阵属性", items: ["det", "rank"] },
@@ -43,6 +62,17 @@ const defaults = {
   b: [["1"],["0"],["0"]]
 };
 const initialView = { op: "det", active: "A", matrices: defaults, result: calculate("det", defaults.A), issue: "", animated: false };
+function savedView() {
+  try {
+    const draft = readDraft(localStorage.getItem(draftKey));
+    if (draft) {
+      const { op, active, matrices, calculated } = draft;
+      const outcome = calculated ? evaluate(op, matrices) : { result: null, issue: "" };
+      return { op, active, matrices, animated: false, ...outcome };
+    }
+  } catch {}
+  return initialView;
+}
 function savedHistory() {
   try {
     const saved = JSON.parse(localStorage.getItem(storeKey) || "[]");
@@ -72,10 +102,17 @@ function OpCatalog({ current, choose }) {
 function Header({ page, show, help }) {
   return <header className="topbar">
     <div className="topbar-inner">
-      <div className="brand"><img src="./mark.svg" alt="" width="34" height="34" /><div><strong>矩阵工坊</strong><small><span lang="en">CLANNAD</span> · 春日自习室</small></div></div>
-      <GlassSurface className="top-tabs" width="auto" height="auto" borderRadius={10} backgroundOpacity={0.08} saturation={1}
-        refraction={false}>
-        <nav className="page-tabs" aria-label="工作空间">
+      <div className="brand">
+        {__CLANNAD_THEME__ ? <span className="kotomi-avatar" style={kotomiArt} aria-hidden="true" /> : <Icon name="calculator" className="app-avatar" />}
+        <div className="brand-copy">
+          <strong><span lang="en">kotomino</span><span>线性代数计算器</span></strong>
+          {__CLANNAD_THEME__ && <small>一之濑琴美 · <span lang="en">CLANNAD</span></small>}
+        </div>
+      </div>
+      <GlassSurface className="top-tabs" width="auto" height="auto" borderRadius={23}
+        backgroundOpacity={0.22} saturation={1.2} borderWidth={0.20} distortionScale={-65}
+        greenOffset={3} blueOffset={5} blur={3} displace={0.8}>
+        <nav className="page-tabs" aria-label="工作空间" data-page={page}>
           <button type="button" aria-current={page === "work" ? "page" : undefined} onClick={() => show("work")}><Icon name="calculator" />计算器</button>
           <button type="button" aria-current={page === "history" ? "page" : undefined} onClick={() => show("history")}><Icon name="clock" />历史</button>
         </nav>
@@ -83,6 +120,31 @@ function Header({ page, show, help }) {
       <Button kind="icon-button" className="help-button" symbol="help" onClick={help} aria-label="使用说明" title="使用说明" />
     </div>
   </header>;
+}
+function WorkHeading({ children }) {
+  return <GlassSurface className="heading-glass" width="100%" height="auto" borderRadius={22}
+    backgroundOpacity={0.36} saturation={1.14} borderWidth={0.18} distortionScale={-48}
+    greenOffset={2} blueOffset={4} blur={6} displace={2}>
+    <div className="work-heading">{children}</div>
+  </GlassSurface>;
+}
+function CoverButton({ cover, className, open }) {
+  return <button type="button" className={"cover-trigger " + className}
+    aria-label="更换 CLANNAD 背景" aria-haspopup="dialog" onClick={open}>
+    <img src={coverSource(cover)} alt="" width="320" height="180" />
+    <span className="cover-action">换背景</span>
+  </button>;
+}
+function Covers({ active, change, close }) {
+  return <Modal title="CLANNAD 背景" close={close} wide>
+    <div className="cover-gallery">
+      {covers.map(({ id, name }) => <button type="button" key={id} className="cover-choice"
+        aria-pressed={id === active} onClick={() => change(id)}>
+        <img src={coverSource(id)} alt="" width="320" height="180" loading="lazy" />
+        <span>{name}{id === active && <Icon name="check" />}</span>
+      </button>)}
+    </div>
+  </Modal>;
 }
 function Dimensions({ matrix, locked, change, target }) {
   return <div className="dimensions">
@@ -149,12 +211,6 @@ function MatrixDisplay({ matrix }) {
     {matrix.map((row, i) => row.map((value, j) => <span key={i + "," + j}>{value}</span>))}
   </div>;
 }
-function Scalar({ value, animated }) {
-  if (/^-?\d{1,6}$/.test(value)) return <Counter className="scalar-counter" value={Number(value)}
-    fontSize="var(--scalar-size)" textColor="currentColor" fontWeight={720} fade={0.12}
-    padding={0} gap={0} duration={0.24} intro={animated} motionBlur={false} format={counterFormat} />;
-  return <strong className={"scalar " + (value.length > 9 ? "long" : "")}>{value}</strong>;
-}
 function Results({ result, issue, op, matrix, copy, animated }) {
   const formula = operations[op].formula;
   let explanation = result?.detail;
@@ -196,8 +252,9 @@ function Steps({ steps, expanded, toggle }) {
   </section>;
 }
 function App() {
-  const [view, setView] = useState(initialView);
+  const [view, setView] = useState(savedView);
   const [page, setPage] = useState("work");
+  const [cover, setCover] = useState(savedCover);
   const [history, setHistory] = useState(savedHistory);
   const [steps, setSteps] = useState(true);
   const [dialog, setDialog] = useState(null);
@@ -207,7 +264,14 @@ function App() {
   const { op, active, matrices, result, issue, animated } = view;
   const operation = operations[op];
   const targets = operation.second ? ["A", operation.second] : ["A"];
+  const importTargets = op === "solve" ? [...targets, augmentedTarget] : targets;
   const close = () => setDialog(null);
+  const openCovers = () => setDialog({ name: "covers" });
+  function chooseCover(id) {
+    setCover(id);
+    try { localStorage.setItem(coverKey, id); } catch {}
+    close();
+  }
   function notify(message) {
     clearTimeout(timeout.current);
     setToast(message);
@@ -229,6 +293,11 @@ function App() {
       if (target === "A") copy.b = resize(copy.b, data.length, 1);
       return { ...old, active: target, matrices: copy, result: null, issue: "" };
     });
+  }
+  function importMatrix(target, data) {
+    if (target !== augmentedTarget) { replace(target, data); return; }
+    const system = splitAugmented(data);
+    setView(old => ({ ...old, active: "A", matrices: { ...old.matrices, ...system }, result: null, issue: "" }));
   }
   function edit(i,j,value) {
     setView(old => {
@@ -268,6 +337,10 @@ function App() {
     } catch { notify("这条记录的数据不完整。"); }
   }
   useEffect(() => {
+    try { localStorage.setItem(draftKey, JSON.stringify({ op, active, matrices, calculated: Boolean(result) })); }
+    catch {}
+  }, [op, active, matrices, result]);
+  useEffect(() => {
     function paste(e) {
       const image = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith("image/"))?.getAsFile();
       if (image) { e.preventDefault(); showScan(image); }
@@ -305,22 +378,31 @@ function App() {
   }, [view,dialog,page,history]);
 
   return <>
+    <div className="app-wallpaper" data-cover={__CLANNAD_THEME__ ? cover : undefined} aria-hidden="true">
+      {__CLANNAD_THEME__ && <img src={coverSource(cover)} alt="" fetchPriority="high" />}
+    </div>
     <a className="skip" href="#main">跳到计算器</a>
     <Header page={page} show={setPage} help={() => setDialog({ name:"help" })} />
     <div className={"layout " + (page === "history" ? "history-layout" : "")}>
       {page === "work" && <aside className="el-card desktop-sidebar panel">
         <div className="catalog-head"><h2>运算目录</h2></div>
         <OpCatalog current={op} choose={choose} />
-        <img className="sidebar-art" src="./assets/spring-hillside.webp" alt="" width="1200" height="600" />
+        {__CLANNAD_THEME__ && <CoverButton cover={cover} className="sidebar-art" open={openCovers} />}
         <div className="catalog-foot"><Icon name="shield" />截图在本机处理</div>
       </aside>}
       <main id="main" tabIndex={-1}>
       {page === "work" ? <>
-        <div className="work-heading"><div>
+        <WorkHeading><div>
           <div className="mobile-row"><Button kind="soft" symbol="sliders" onClick={() => setDialog({ name:"operations" })}>切换运算</Button></div>
           <div className="title-line"><h1>{operation.name}</h1><span className="operation-formula">{operation.formula}</span></div>
           <p>{meta[op][1]}</p>
-        </div><Button symbol="book" className="example-button" onClick={() => setDialog({ name:"examples" })}>载入示例</Button></div>
+        </div><div className="heading-actions">
+          {__CLANNAD_THEME__ && <div className="kotomi-portrait" style={kotomiArt} role="img" aria-label="一之濑琴美" />}
+          <div className="heading-tools">
+            {__CLANNAD_THEME__ && <Button kind="soft" className="mobile-wallpaper" aria-haspopup="dialog" onClick={openCovers}>换背景</Button>}
+            <Button symbol="book" className="example-button" onClick={() => setDialog({ name:"examples" })}>载入示例</Button>
+          </div>
+        </div></WorkHeading>
         <div className="worksheet">
           <MatrixEditor target={active} matrix={matrices[active]} targets={targets} select={name => setView(old => ({ ...old, active:name }))}
             edit={edit} replace={replace} text={() => setDialog({ name:"text", target:active })}
@@ -336,9 +418,10 @@ function App() {
       const file = e.target.files[0]; e.target.value=""; if (file) showScan(file);
     }} />
     {dialog?.name === "scan" && <Scanner key={dialog.key} file={dialog.file} close={close} pick={pick}
-      targets={targets} active={active} label={label} apply={(target,data) => { replace(target,data); setPage("work"); close(); notify("已填入" + label(target)); }} />}
+      targets={importTargets} active={active} label={label} apply={(target,data) => { importMatrix(target,data); setPage("work"); close(); notify("已填入" + label(target)); }} />}
+    {__CLANNAD_THEME__ && dialog?.name === "covers" && <Covers active={cover} change={chooseCover} close={close} />}
     {dialog?.name === "operations" && <Modal title="切换运算" close={close}><OpCatalog current={op} choose={choose} /></Modal>}
-    {dialog?.name === "text" && <TextInput target={dialog.target} initial={matrices[dialog.target]} close={close} apply={replace} />}
+    {dialog?.name === "text" && <TextInput active={dialog.target} targets={importTargets} matrices={matrices} close={close} apply={importMatrix} />}
     {dialog?.name === "examples" && <Modal title="载入示例" close={close}><div className="rows-list">
       {samples.map(sample => <button key={sample.title} type="button" className="list-row" onClick={() => {
         const data = { ...matrices, A:clone(sample.A), b:sample.b ? clone(sample.b) : resize(matrices.b,sample.A.length,1) };
@@ -357,25 +440,38 @@ function App() {
     {toast && <div className="toast" role="status"><Icon name="info" />{toast}</div>}
   </>;
 }
-function TextInput({ target, initial, close, apply }) {
-  const [draft, setDraft] = useState(() => initial.map(row => row.join("  ")).join("\n"));
+function TextInput({ active, targets, matrices, close, apply }) {
+  const [target, setTarget] = useState(active);
+  const [drafts, setDrafts] = useState({});
   const [error, setError] = useState("");
   const text = useRef(null);
+  const augmented = target === augmentedTarget;
+  const current = augmented ? matrices.A.map((row, i) => [...row, ...matrices.b[i]]) : matrices[target];
+  const draft = drafts[target] ?? current.map(row => row.join("  ")).join("\n");
   useEffect(() => { text.current.focus(); text.current.select(); }, []);
   return <Modal title="文本输入" close={close}>
     <p>每行代表矩阵的一行。用空格、逗号或 Tab 分列，也可以直接粘贴电子表格。</p>
+    {targets.includes(augmentedTarget) && <div className="text-import-target">
+      <label htmlFor="textTarget">填入</label>
+      <Select id="textTarget" value={target} onChange={e => { setTarget(e.target.value); setError(""); }}>
+        {targets.map(name => <option key={name} value={name}>{label(name)}</option>)}
+      </Select>
+    </div>}
+    {augmented && <p className="small">最后一列填入向量 b，其余各列填入矩阵 A。</p>}
     <label className="field-label" htmlFor="inputText">{label(target)}</label>
-    <TextArea ref={text} id="inputText" spellCheck={false} value={draft} onChange={e => {setDraft(e.target.value);setError("");}} />
+    <TextArea ref={text} id="inputText" spellCheck={false} value={draft} onChange={e => {
+      setDrafts({ ...drafts, [target]: e.target.value }); setError("");
+    }} />
     {error && <p className="field-error" role="alert">{error}</p>}
     <div className="dialog-actions"><Button onClick={close}>取消</Button><Button kind="primary" onClick={() => {
-      try { apply(target,parseText(draft));close(); } catch (cause) {setError(cause.message);}
+      try { apply(target,parseText(draft, augmented ? LIMIT + 1 : LIMIT));close(); } catch (cause) {setError(cause.message);}
     }}>填入{label(target)}</Button></div>
   </Modal>;
 }
 function History({ history, restore, clear, back }) {
   return <>
-    <div className="work-heading"><div><h1>计算历史</h1><p>最近 30 次计算保存在此浏览器，可重新打开查看。</p></div>
-      {!!history.length && <Button symbol="trash" onClick={clear}>清空历史</Button>}</div>
+    <WorkHeading><div><h1>计算历史</h1><p>最近 30 次计算保存在此浏览器，可重新打开查看。</p></div>
+      {!!history.length && <Button symbol="trash" onClick={clear}>清空历史</Button>}</WorkHeading>
     {history.length ? <div className="el-card panel rows-list history-list">
       {history.map((item,i) => <button type="button" key={item.sig || i} className="list-row" onClick={() => restore(item)}>
         <OpIcon op={item.op} /><span><strong>{operations[item.op].name}</strong>
@@ -390,7 +486,8 @@ function Help({ close }) {
   return <Modal title="使用说明" close={close}>
     <h3>从矩阵开始</h3><p>选择运算后，逐格输入或用「文本输入」粘贴整个矩阵。矩阵最多可输入 8 行、8 列。</p>
     <h3>截图识别</h3><p>选择、拖入或粘贴截图。整道题的截图可以先框选矩阵，再核对数字。手写内容和上下排版的分数可手动输入。</p>
-    <h3>线性方程组</h3><p>把系数填入 A，把等号右侧的常数填入向量 b。结果会区分唯一解、无解和含自由参数的无穷多解。</p>
+    <h3>线性方程组</h3><p>把系数填入 A，把等号右侧的常数填入向量 b。也可从文本或截图导入增广矩阵 [A | b]，最后一列会填入 b。</p>
+    <h3>本机草稿</h3><p>刷新页面后会恢复当前运算和已输入的矩阵，计算历史单独保存。</p>
     <h3>快捷键</h3><div className="key-row"><span>粘贴截图</span><kbd>{shortcut} + V</kbd></div>
     <div className="key-row"><span>开始计算</span><kbd>{shortcut} + Enter</kbd></div>
   </Modal>;

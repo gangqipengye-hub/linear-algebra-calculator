@@ -42,9 +42,9 @@ export function number(s) {
   if (pieces.length !== 2) throw Error("请用 a/b 输入分数。");
   return div(decimal(pieces[0]), decimal(pieces[1]));
 }
-export function validateGrid(m, label="矩阵") {
-  if (!Array.isArray(m) || m.length < 1 || m.length > LIMIT || !Array.isArray(m[0]) || !m[0].length || m[0].length > LIMIT)
-    throw Error(label + "支持 1 至 " + LIMIT + " 行和列。");
+export function validateGrid(m, label="矩阵", maxColumns=LIMIT) {
+  if (!Array.isArray(m) || m.length < 1 || m.length > LIMIT || !Array.isArray(m[0]) || !m[0].length || m[0].length > maxColumns)
+    throw Error(label + "支持 1 至 " + LIMIT + " 行、1 至 " + maxColumns + " 列。");
   return m.map((row,i) => {
     if (!Array.isArray(row) || row.length !== m[0].length) throw Error("第 " + (i+1) + " 行的列数与第一行不同，请补齐或删除多余的值。");
     return row.map((s,j) => {
@@ -53,13 +53,13 @@ export function validateGrid(m, label="矩阵") {
     });
   });
 }
-export function parseText(text) {
+export function parseText(text, maxColumns=LIMIT) {
   let t = fullWidth(text).trim().replace(/\r\n?/g,"\n")
     .replace(/\]\s*,?\s*\[/g,"\n").replace(/[\[\](){}⎡⎤⎣⎦⎢⎥│|]/g," ")
     .replace(/\s*\/\s*/g, "/").replace(/[;；]/g,"\n");
   if (!t.trim()) throw Error("请先输入矩阵。");
   const matrix = t.split("\n").map(r=>r.trim()).filter(Boolean).map(r=>r.split(/[,，、\s]+/).filter(Boolean));
-  validateGrid(matrix);
+  validateGrid(matrix, "矩阵", maxColumns);
   return matrix;
 }
 export const operations = {

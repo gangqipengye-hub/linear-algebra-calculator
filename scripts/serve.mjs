@@ -16,4 +16,4 @@ http.createServer((req,res)=>{
     if(req.method==="HEAD")return res.end();
     fs.createReadStream(file).on("error",()=>res.destroy()).pipe(res);
   }catch{res.writeHead(400);res.end();}
-}).listen(port,"127.0.0.1",()=>console.log("矩阵工坊已就绪  http://127.0.0.1:"+port));
+}).listen(port,"127.0.0.1",()=>console.log("kotomino线性代数计算器已就绪  http://127.0.0.1:"+port));
