@@ -6,22 +6,28 @@ const keys = ["7", "8", "9", "Backspace", "4", "5", "6", "-", "1", "2", "3", "/"
 const captions = { Backspace: "⌫", "-": "−" };
 const names = { Backspace: "退格", "-": "负号", "/": "分数线", ".": "小数点", e: "科学计数法 e", "+": "加号" };
 
-export function MatrixKeypad({ cell, field, title, value, onKey, onMove, canGoBack, canGoForward, systemKeyboard, calculate, close }) {
+export function MatrixKeypad({ cell, field, title, value, onKey, onMove, clearCell, canGoBack, canGoForward, systemKeyboard, calculate, close }) {
   const tray = useRef(null);
   useLayoutEffect(() => {
-    const input = field.current;
-    if (!input) return;
-    const { top, bottom } = input.getBoundingClientRect();
-    const lowest = tray.current.getBoundingClientRect().top - 10;
-    const highest = (document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0) + 8;
-    if (bottom > lowest) window.scrollBy(0, bottom - lowest);
-    else if (top < highest) window.scrollBy(0, top - highest);
+    function keepCellVisible() {
+      const input = field.current;
+      if (!input || !tray.current) return;
+      const { top, bottom } = input.getBoundingClientRect();
+      const lowest = tray.current.getBoundingClientRect().top - 10;
+      const highest = (document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0) + 8;
+      if (bottom > lowest) window.scrollBy(0, bottom - lowest);
+      else if (top < highest) window.scrollBy(0, top - highest);
+    }
+    keepCellVisible();
+    window.addEventListener("resize", keepCellVisible);
+    return () => window.removeEventListener("resize", keepCellVisible);
   }, [cell, field]);
 
   return createPortal(<section ref={tray} id="matrixKeypad" className="matrix-keypad" aria-label="矩阵数字键盘"
     onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); close(); } }}>
     <div className="keypad-head">
       <div className="keypad-cell"><span>{title}</span><strong aria-live="polite">{value || "空白"}</strong></div>
+      <Button kind="icon-button" symbol="eraser" aria-label="清空本格" title="清空本格" disabled={!value} onClick={clearCell} />
       <Button kind="text" onClick={systemKeyboard}>系统键盘</Button>
       <Button kind="soft" data-close-keypad onClick={close}>完成</Button>
     </div>

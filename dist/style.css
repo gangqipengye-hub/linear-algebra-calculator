@@ -285,6 +285,7 @@ body:has(.matrix-keypad) .layout { padding-bottom: min(70dvh, 370px); }
 }
 .keypad-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .keypad-head .el-button { min-height: 40px; }
+.keypad-head .icon-button { width: 36px; height: 36px; min-height: 36px; }
 .keypad-cell { display: grid; min-width: 0; flex: 1; }
 .keypad-cell span { font-size: 12px; color: var(--muted); }
 .keypad-cell strong { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 650 17px/1.3 var(--mono); }
@@ -488,6 +489,8 @@ dialog::backdrop { background: #29223e52; -webkit-backdrop-filter: blur(6px); ba
   .brand small { font-size: 8px; }
   .dialog-footer .dialog-actions { gap: 6px; }
   .dialog-footer .el-button { padding-inline: 10px; }
+  .keypad-head { gap: 4px; }
+  .keypad-head .el-button.is-text, .keypad-head .el-button--primary { padding-inline: 7px; }
 }
 @media (prefers-reduced-motion:reduce) {
   *, *:before, *:after { scroll-behavior: auto !important; transition: none !important; animation-duration: .001ms !important; }

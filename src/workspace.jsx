@@ -16,6 +16,7 @@ const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
 const storeKey = "matrixstudio.history.v1";
 const draftKey = "matrixstudio.draft.v1";
 const coverKey = "matrixstudio.cover.v1";
+const keypadModeKey = "matrixstudio.keypad.v1";
 const covers = [
   { id: "cover", name: "白底群像" },
   { id: "sakura", name: "樱花树下" },
@@ -165,11 +166,22 @@ function Dimensions({ matrix, locked, change, target }) {
 }
 function MatrixEditor({ panelRef, op, target, matrix, targets, select, edit, replace, text, scan, drag, clear, calc, toast, keypadAvailable }) {
   const grid = useRef(null), activeInput = useRef(null), keypadButton = useRef(null);
-  const [keypadMode, setKeypadMode] = useState(() => window.matchMedia("(pointer: coarse)").matches);
+  const [keypadMode, setKeypadMode] = useState(() => {
+    try {
+      const mode = localStorage.getItem(keypadModeKey);
+      if (mode === "pad" || mode === "system") return mode === "pad";
+    } catch {}
+    return window.matchMedia("(pointer: coarse)").matches;
+  });
   const [keypadCell, setKeypadCell] = useState(null);
   const columns = matrix[0].length;
   const cell = keypadAvailable && keypadCell && matrix[keypadCell.row]?.[keypadCell.column] !== undefined ? keypadCell : null;
   useEffect(() => { setKeypadCell(null); }, [op, target, keypadAvailable]);
+
+  function rememberKeypadMode(enabled) {
+    setKeypadMode(enabled);
+    try { localStorage.setItem(keypadModeKey, enabled ? "pad" : "system"); } catch {}
+  }
 
   function activateCell(input) {
     activeInput.current = input;
@@ -178,7 +190,7 @@ function MatrixEditor({ panelRef, op, target, matrix, targets, select, edit, rep
   function openKeypad() {
     const last = activeInput.current;
     const input = grid.current.contains(last) ? last : grid.current.querySelector("input");
-    flushSync(() => setKeypadMode(true));
+    flushSync(() => rememberKeypadMode(true));
     input.focus();
     input.select();
     activateCell(input);
@@ -190,7 +202,7 @@ function MatrixEditor({ panelRef, op, target, matrix, targets, select, edit, rep
   function systemKeyboard() {
     const input = activeInput.current;
     const start = input.selectionStart, end = input.selectionEnd;
-    flushSync(() => { setKeypadMode(false); setKeypadCell(null); });
+    flushSync(() => { rememberKeypadMode(false); setKeypadCell(null); });
     input.blur();
     input.focus();
     input.setSelectionRange(start, end);
@@ -200,6 +212,9 @@ function MatrixEditor({ panelRef, op, target, matrix, targets, select, edit, rep
     const { value, caret } = editNumberText(input.value, input.selectionStart, input.selectionEnd, key, input.maxLength);
     flushSync(() => edit(cell.row, cell.column, value));
     input.setSelectionRange(caret, caret);
+  }
+  function clearCell() {
+    edit(cell.row, cell.column, "");
   }
   function moveCell(step) {
     const index = cell.row * columns + cell.column + step;
@@ -281,7 +296,7 @@ function MatrixEditor({ panelRef, op, target, matrix, targets, select, edit, rep
       <Button kind="text" symbol="eraser" onClick={() => { clear(); grid.current.querySelector("input")?.focus(); }}>清空</Button>
     </footer>
     {cell && <MatrixKeypad cell={cell} field={activeInput} title={label(target) + " · " + (cell.row + 1) + " 行 " + (cell.column + 1) + " 列"}
-      value={matrix[cell.row][cell.column]} onKey={pressKey} onMove={moveCell} systemKeyboard={systemKeyboard} calculate={calculateMatrix} close={finishKeypad}
+      value={matrix[cell.row][cell.column]} onKey={pressKey} onMove={moveCell} clearCell={clearCell} systemKeyboard={systemKeyboard} calculate={calculateMatrix} close={finishKeypad}
       canGoBack={cell.row > 0 || cell.column > 0} canGoForward={cell.row < matrix.length - 1 || cell.column < columns - 1} />}
   </section>;
 }
