@@ -20,15 +20,15 @@ const groups = [
   { name: "线性系统", items: ["rref", "solve"] }
 ];
 const meta = {
-  det: ["|A|", "计算方阵的行列式，并查看每一步行变换。", "blue"],
-  rank: ["r", "将矩阵化为阶梯形，数出线性无关的行。", "cyan"],
-  inverse: ["A⁻¹", "通过初等行变换求方阵的逆，检查矩阵是否可逆。", "purple"],
-  transpose: ["Aᵀ", "将原矩阵的行与列互换。", "iris"],
-  multiply: ["×", "用行与列的点积，计算 A 与 B 的乘积。", "orange"],
-  add: ["+", "将两个同型矩阵中位置相同的元素相加。", "green"],
-  subtract: ["−", "将矩阵 A 中的各个元素减去 B 中对应的元素。", "pink"],
-  rref: ["R", "通过高斯–约旦消元得到行最简形。", "cyan"],
-  solve: ["Ax", "输入系数矩阵 A 和常数列 b，求解线性方程组。", "purple"]
+  det: ["|A|", "计算方阵的行列式，并查看每一步行变换。"],
+  rank: ["r", "将矩阵化为阶梯形，数出线性无关的行。"],
+  inverse: ["A⁻¹", "通过初等行变换求方阵的逆，检查矩阵是否可逆。"],
+  transpose: ["Aᵀ", "将原矩阵的行与列互换。"],
+  multiply: ["×", "用行与列的点积，计算 A 与 B 的乘积。"],
+  add: ["+", "将两个同型矩阵中位置相同的元素相加。"],
+  subtract: ["−", "将矩阵 A 中的各个元素减去 B 中对应的元素。"],
+  rref: ["R", "通过高斯–约旦消元得到行最简形。"],
+  solve: ["Ax", "输入系数矩阵 A 和常数列 b，求解线性方程组。"]
 };
 const samples = [
   { title: "对称矩阵的行列式", note: "三阶方阵 · 整数", op: "det", A: [["2","1","0"],["1","3","1"],["0","1","2"]] },
@@ -55,8 +55,8 @@ function evaluate(op, matrices) {
   catch (error) { return { result: null, issue: error.message }; }
 }
 function OpIcon({ op }) {
-  const [glyph, , color] = meta[op];
-  return <span className={"op-icon " + color} aria-hidden="true">{glyph}</span>;
+  const [glyph] = meta[op];
+  return <span className="op-icon" aria-hidden="true">{glyph}</span>;
 }
 function OpCatalog({ current, choose }) {
   return <nav aria-label="运算目录">
@@ -64,7 +64,7 @@ function OpCatalog({ current, choose }) {
       <h3>{group.name}</h3>
       {group.items.map(op => <button type="button" key={op} className={"op-row " + (op === current ? "selected" : "")}
         aria-pressed={op === current} onClick={() => choose(op)}>
-        <OpIcon op={op} /><span>{operations[op].name}</span><small>{operations[op].formula}</small>
+        <span>{operations[op].name}</span><small>{operations[op].formula}</small>
       </button>)}
     </section>)}
   </nav>;
@@ -72,8 +72,8 @@ function OpCatalog({ current, choose }) {
 function Header({ page, show, help }) {
   return <header className="topbar">
     <div className="topbar-inner">
-      <div className="brand"><img src="./mark.svg" alt="" width="42" height="42" /><div><strong>矩阵工坊</strong><small><span lang="en">CLANNAD</span> · 春日自习室</small></div></div>
-      <GlassSurface className="top-tabs" width="auto" height="auto" borderRadius={15} backgroundOpacity={0.16} saturation={1}
+      <div className="brand"><img src="./mark.svg" alt="" width="34" height="34" /><div><strong>矩阵工坊</strong><small><span lang="en">CLANNAD</span> · 春日自习室</small></div></div>
+      <GlassSurface className="top-tabs" width="auto" height="auto" borderRadius={10} backgroundOpacity={0.08} saturation={1}
         refraction={false}>
         <nav className="page-tabs" aria-label="工作空间">
           <button type="button" aria-current={page === "work" ? "page" : undefined} onClick={() => show("work")}><Icon name="calculator" />计算器</button>
@@ -83,26 +83,6 @@ function Header({ page, show, help }) {
       <Button kind="icon-button" className="help-button" symbol="help" onClick={help} aria-label="使用说明" title="使用说明" />
     </div>
   </header>;
-}
-function ImportStrip({ drag, pick, open }) {
-  return <section className={"import-strip " + (drag ? "drag" : "")} aria-label="导入截图">
-    <div className="spring-art" aria-hidden="true" />
-    <div className="spring-vignette" aria-hidden="true">
-      <img className="spring-student" src="./assets/spring-student.webp" width="420" height="790" alt="" />
-      <img className="spring-stickers" src="./assets/spring-stickers.svg" width="304" height="182" alt="" />
-      <span className="petal petal-one" /><span className="petal petal-two" /><span className="petal petal-three" />
-    </div>
-    <div className="import-content">
-      <div className="import-heading">
-        <button type="button" className="scan-trigger" onClick={open} aria-label="截图识别" title="截图识别"><Icon name="scan" /></button>
-        <div className="import-copy"><h2>从截图识别矩阵</h2><p>拖放或粘贴图片，识别后可逐格校对。</p></div>
-      </div>
-      <div className="scan-controls">
-        <Button kind="soft" className="upload-button" symbol="upload" onClick={pick}>选择图片</Button>
-        <span className="paste-hint" aria-hidden="true"><kbd>{shortcut}</kbd><span>+</span><kbd>V</kbd></span>
-      </div>
-    </div>
-  </section>;
 }
 function Dimensions({ matrix, locked, change, target }) {
   return <div className="dimensions">
@@ -114,7 +94,7 @@ function Dimensions({ matrix, locked, change, target }) {
     </Select>
   </div>;
 }
-function MatrixEditor({ target, matrix, targets, select, edit, replace, text, clear, calc, toast }) {
+function MatrixEditor({ target, matrix, targets, select, edit, replace, text, scan, drag, clear, calc, toast }) {
   const grid = useRef(null);
   function paste(e) {
     if ([...e.clipboardData.items].some(i => i.type.startsWith("image/"))) return;
@@ -129,9 +109,13 @@ function MatrixEditor({ target, matrix, targets, select, edit, replace, text, cl
     const next = grid.current.querySelector('[data-row="' + (i + (e.key === "ArrowUp" || e.shiftKey ? -1 : 1)) + '"][data-column="' + j + '"]');
     if (next) { e.preventDefault(); next.focus(); }
   }
-  return <section className="el-card panel input-panel" aria-labelledby="inputHeading">
-    <header className="panel-head el-card__header"><h2 id="inputHeading"><span className="panel-icon"><Icon name="grid" /></span>矩阵输入</h2>
-      <Button kind="text" symbol="text" onClick={text}>文本输入</Button>
+  return <section className={"el-card panel input-panel" + (drag ? " is-dragging" : "")} aria-labelledby="inputHeading">
+    <header className="panel-head el-card__header">
+      <h2 id="inputHeading">矩阵输入</h2>
+      <div className="input-actions">
+        <Button kind="text" onClick={text}>文本输入</Button>
+        <Button kind="soft" symbol="scan" onClick={scan}>导入截图</Button>
+      </div>
     </header>
     <div className="input-body el-card__body">
       <div className="matrix-toolbar">
@@ -153,7 +137,7 @@ function MatrixEditor({ target, matrix, targets, select, edit, replace, text, cl
           </tr>)}</tbody>
         </table>
       </div>
-      <p className="matrix-hint">支持整数、小数和分数，例如 −2、0.5、1/3。</p>
+      <p className="matrix-hint">{drag ? "松开图片即可识别" : "分数可写成 1/3。截图可粘贴或拖入。"}</p>
     </div>
     <footer className="panel-footer"><Button kind="primary" symbol="play" onClick={calc}>开始计算</Button>
       <Button kind="text" symbol="eraser" onClick={() => { clear(); grid.current.querySelector("input")?.focus(); }}>清空</Button>
@@ -179,7 +163,7 @@ function Results({ result, issue, op, matrix, copy, animated }) {
     : "矩阵 A 有 " + result.value + " 个线性无关的行。";
   if (result?.kind === "matrix") explanation = "结果为 " + result.matrix.length + " 行 " + result.matrix[0].length + " 列的矩阵。";
   return <section className="el-card panel result-panel" aria-labelledby="resultHeading">
-    <header className="panel-head el-card__header"><h2 id="resultHeading"><span className="panel-icon result-icon"><Icon name="result" /></span>计算结果</h2>
+    <header className="panel-head el-card__header"><h2 id="resultHeading">计算结果</h2>
       <Button kind="text" symbol="copy" onClick={copy} disabled={!result}>复制</Button>
     </header>
     <div className="result-body el-card__body" aria-live="polite">
@@ -187,7 +171,6 @@ function Results({ result, issue, op, matrix, copy, animated }) {
         <strong>{issue ? "请检查矩阵" : "输入已更新"}</strong><p>{issue || "点击「开始计算」查看当前矩阵的结果。"}</p>
       </div> : <>
         <div className="result-box">
-          <span className="result-kind">{result.kind === "scalar" ? "标量结果" : result.kind === "matrix" ? "矩阵结果" : "求解结果"}</span>
           {result.kind === "scalar" && <div className="formula-result"><span>{formula} =</span><Scalar value={result.value} animated={animated} /></div>}
           {result.kind === "matrix" && <div className="formula-result"><span>{formula} =</span><MatrixDisplay matrix={result.matrix} /></div>}
           {(result.kind === "message" || result.kind === "solution") && <div className="solution">
@@ -203,7 +186,7 @@ function Steps({ steps, expanded, toggle }) {
   if (!steps?.length) return null;
   return <section className="el-card panel steps-panel">
     <button type="button" className="steps-toggle" aria-controls="stepList" aria-expanded={expanded} onClick={toggle}>
-      <span><span className="panel-icon step-icon"><Icon name="layers" /></span><strong>计算步骤</strong><Tag className="step-count">{steps.length} 步</Tag></span>
+      <span><strong>计算步骤</strong><Tag className="step-count">{steps.length} 步</Tag></span>
       <span className="steps-action">{expanded ? "收起" : "展开"}<Icon name="chevDown" /></span>
     </button>
     <ol id="stepList" hidden={!expanded}>{steps.map((step, i) => <li key={i}>
@@ -326,21 +309,22 @@ function App() {
     <Header page={page} show={setPage} help={() => setDialog({ name:"help" })} />
     <div className={"layout " + (page === "history" ? "history-layout" : "")}>
       {page === "work" && <aside className="el-card desktop-sidebar panel">
-        <div className="catalog-head"><h2><Icon name="sliders" />运算目录</h2></div>
+        <div className="catalog-head"><h2>运算目录</h2></div>
         <OpCatalog current={op} choose={choose} />
-        <div className="catalog-foot"><Icon name="shield" />截图在此设备上处理</div>
+        <img className="sidebar-art" src="./assets/spring-hillside.webp" alt="" width="1200" height="600" />
+        <div className="catalog-foot"><Icon name="shield" />截图在本机处理</div>
       </aside>}
       <main id="main" tabIndex={-1}>
       {page === "work" ? <>
         <div className="work-heading"><div>
           <div className="mobile-row"><Button kind="soft" symbol="sliders" onClick={() => setDialog({ name:"operations" })}>切换运算</Button></div>
-          <div className="title-line"><h1>{operation.name}</h1><Tag kind="primary" className="formula-tag">{operation.formula}</Tag></div>
+          <div className="title-line"><h1>{operation.name}</h1><span className="operation-formula">{operation.formula}</span></div>
           <p>{meta[op][1]}</p>
         </div><Button symbol="book" className="example-button" onClick={() => setDialog({ name:"examples" })}>载入示例</Button></div>
-        <ImportStrip drag={drag} pick={pick} open={() => showScan()} />
         <div className="worksheet">
           <MatrixEditor target={active} matrix={matrices[active]} targets={targets} select={name => setView(old => ({ ...old, active:name }))}
             edit={edit} replace={replace} text={() => setDialog({ name:"text", target:active })}
+            scan={() => showScan()} drag={drag}
             clear={() => replace(active, matrices[active].map(row => row.map(() => "")))} calc={compute} toast={notify} />
           <Results result={result} issue={issue} op={op} matrix={matrices.A} copy={copyResult} animated={animated} />
         </div>
