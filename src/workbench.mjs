@@ -2,6 +2,14 @@ import { LIMIT, operations, parseText, validateGrid } from "../dist/js/math.js";
 
 export const augmentedTarget = "augmented";
 
+export function editNumberText(value, start, end, key, limit) {
+  const deleting = key === "Backspace";
+  const from = deleting && start === end ? Math.max(0, start - 1) : start;
+  const insert = deleting ? "" : key;
+  const next = value.slice(0, from) + insert + value.slice(end);
+  return next.length <= limit ? { value: next, caret: from + insert.length } : { value, caret: end };
+}
+
 export function parseClipboardMatrix(text) {
   const normalized = text.normalize("NFKC");
   if (!/[\r\n\t,、;│|]|\d[^\S\r\n\t]+[+\-.−–\d]/.test(normalized)) return null;

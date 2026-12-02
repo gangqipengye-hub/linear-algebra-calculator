@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { GlassSurface, Scalar } from "app-effects";
 import { LIMIT, operations, calculate, validateGrid, parseText, asText, basisLines } from "../dist/js/math.js";
 import { Button, Icon, Modal, Select, Tag, TextArea } from "./ui.jsx";
 import { Scanner } from "./scanner.jsx";
-import { augmentedTarget, parseClipboardMatrix, readDraft, splitAugmented } from "./workbench.mjs";
+import { MatrixKeypad } from "./keypad.jsx";
+import { augmentedTarget, editNumberText, parseClipboardMatrix, readDraft, splitAugmented } from "./workbench.mjs";
 
 const rowsOf = (n, fn) => Array.from({ length: n }, (_, i) => fn(i));
 const clone = m => m.map(row => row.slice());
@@ -161,8 +163,53 @@ function Dimensions({ matrix, locked, change, target }) {
     </Select>
   </div>;
 }
-function MatrixEditor({ panelRef, target, matrix, targets, select, edit, replace, text, scan, drag, clear, calc, toast }) {
-  const grid = useRef(null);
+function MatrixEditor({ panelRef, op, target, matrix, targets, select, edit, replace, text, scan, drag, clear, calc, toast, keypadAvailable }) {
+  const grid = useRef(null), activeInput = useRef(null), keypadButton = useRef(null);
+  const [keypadMode, setKeypadMode] = useState(() => window.matchMedia("(pointer: coarse)").matches);
+  const [keypadCell, setKeypadCell] = useState(null);
+  const columns = matrix[0].length;
+  const cell = keypadAvailable && keypadCell && matrix[keypadCell.row]?.[keypadCell.column] !== undefined ? keypadCell : null;
+  useEffect(() => { setKeypadCell(null); }, [op, target, keypadAvailable]);
+
+  function activateCell(input) {
+    activeInput.current = input;
+    setKeypadCell({ row: Number(input.dataset.row), column: Number(input.dataset.column) });
+  }
+  function openKeypad() {
+    const last = activeInput.current;
+    const input = grid.current.contains(last) ? last : grid.current.querySelector("input");
+    flushSync(() => setKeypadMode(true));
+    input.focus();
+    input.select();
+    activateCell(input);
+  }
+  function finishKeypad() {
+    setKeypadCell(null);
+    keypadButton.current.focus({ preventScroll: true });
+  }
+  function systemKeyboard() {
+    const input = activeInput.current;
+    const start = input.selectionStart, end = input.selectionEnd;
+    flushSync(() => { setKeypadMode(false); setKeypadCell(null); });
+    input.blur();
+    input.focus();
+    input.setSelectionRange(start, end);
+  }
+  function pressKey(key) {
+    const input = activeInput.current;
+    const { value, caret } = editNumberText(input.value, input.selectionStart, input.selectionEnd, key, input.maxLength);
+    flushSync(() => edit(cell.row, cell.column, value));
+    input.setSelectionRange(caret, caret);
+  }
+  function moveCell(step) {
+    const index = cell.row * columns + cell.column + step;
+    const row = Math.floor(index / columns), column = index % columns;
+    grid.current.querySelector(`[data-row="${row}"][data-column="${column}"]`)?.focus();
+  }
+  function calculateMatrix() {
+    setKeypadCell(null);
+    calc();
+  }
   function paste(e, i, j) {
     if ([...e.clipboardData.items].some(i => i.type.startsWith("image/"))) return;
     try {
@@ -173,6 +220,7 @@ function MatrixEditor({ panelRef, target, matrix, targets, select, edit, replace
         edit(i, j, data[0][0]);
         return;
       }
+      setKeypadCell(null);
       replace(target, data);
       toast("已导入" + label(target));
     } catch (cause) {
@@ -181,6 +229,8 @@ function MatrixEditor({ panelRef, target, matrix, targets, select, edit, replace
     }
   }
   function navigate(e, i, j) {
+    if (e.key === "Escape" && cell) { e.preventDefault(); finishKeypad(); return; }
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) setKeypadCell(null);
     if (!["ArrowUp", "ArrowDown", "Enter"].includes(e.key) || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return;
     const moveUp = e.key === "ArrowUp" || (e.key === "Enter" && e.shiftKey);
     const next = grid.current.querySelector('[data-row="' + (i + (moveUp ? -1 : 1)) + '"][data-column="' + j + '"]');
@@ -210,16 +260,29 @@ function MatrixEditor({ panelRef, target, matrix, targets, select, edit, replace
           <tbody>{matrix.map((row, i) => <tr key={i}><th scope="row">{i+1}</th>
             {row.map((value, j) => <td key={j}><input type="text" value={value} data-row={i} data-column={j}
               aria-label={label(target) + " 第 " + (i+1) + " 行第 " + (j+1) + " 列"}
-              autoComplete="off" spellCheck={false} maxLength={40} onChange={e => edit(i,j,e.target.value)}
-              onFocus={e => e.target.select()} onKeyDown={e => navigate(e,i,j)} onPaste={e => paste(e,i,j)} /></td>)}
+              autoComplete="off" spellCheck={false} inputMode={keypadMode ? "none" : "text"} maxLength={40}
+              data-keypad-active={cell?.row === i && cell.column === j ? "true" : undefined} onChange={e => edit(i,j,e.target.value)}
+              onFocus={e => {
+                activeInput.current = e.currentTarget;
+                e.currentTarget.select();
+                if (keypadMode) activateCell(e.currentTarget);
+              }} onClick={e => { if (keypadMode && !cell) activateCell(e.currentTarget); }}
+              onKeyDown={e => navigate(e,i,j)} onPaste={e => paste(e,i,j)} /></td>)}
           </tr>)}</tbody>
         </table>
       </div>
-      <p className="matrix-hint">{drag ? "松开图片即可识别" : "分数可写成 1/3。截图可粘贴或拖入。"}</p>
+      <div className="matrix-assist">
+        <p className="matrix-hint">{drag ? "松开图片即可识别" : "分数可写成 1/3。"}</p>
+        <Button ref={keypadButton} kind="text" symbol="keyboard" aria-expanded={Boolean(cell)} aria-controls={cell ? "matrixKeypad" : undefined}
+          onClick={cell ? finishKeypad : openKeypad}>数字键盘</Button>
+      </div>
     </div>
-    <footer className="panel-footer"><Button kind="primary" symbol="play" onClick={calc}>开始计算</Button>
+    <footer className="panel-footer"><Button kind="primary" symbol="play" onClick={calculateMatrix}>开始计算</Button>
       <Button kind="text" symbol="eraser" onClick={() => { clear(); grid.current.querySelector("input")?.focus(); }}>清空</Button>
     </footer>
+    {cell && <MatrixKeypad cell={cell} field={activeInput} title={label(target) + " · " + (cell.row + 1) + " 行 " + (cell.column + 1) + " 列"}
+      value={matrix[cell.row][cell.column]} onKey={pressKey} onMove={moveCell} systemKeyboard={systemKeyboard} calculate={calculateMatrix} close={finishKeypad}
+      canGoBack={cell.row > 0 || cell.column > 0} canGoForward={cell.row < matrix.length - 1 || cell.column < columns - 1} />}
   </section>;
 }
 function MatrixDisplay({ matrix }) {
@@ -246,7 +309,7 @@ function Results({ panelRef, result, issue, op, matrix, copy, animated, back }) 
         <strong>{issue ? "请检查矩阵" : "输入已更新"}</strong><p>{issue || "点击「开始计算」查看当前矩阵的结果。"}</p>
       </div> : <>
         <div className="result-box">
-          {result.kind === "scalar" && <div className="formula-result"><span>{formula} =</span><Scalar value={result.value} animated={animated} /></div>}
+          {result.kind === "scalar" && <div className="formula-result scalar-result"><span>{formula}</span><Scalar value={result.value} animated={animated} /></div>}
           {result.kind === "matrix" && <div className="formula-result"><span>{formula} =</span><MatrixDisplay matrix={result.matrix} /></div>}
           {result.kind === "basis" && <div className="solution"><strong>{result.value}</strong>
             {basisLines(result).map(line => <div key={line}>{line}</div>)}</div>}
@@ -433,7 +496,7 @@ function App() {
           </div>
         </div></WorkHeading>
         <div className="worksheet">
-          <MatrixEditor panelRef={inputPanel} target={active} matrix={matrices[active]} targets={targets} select={name => setView(old => ({ ...old, active:name }))}
+          <MatrixEditor panelRef={inputPanel} op={op} keypadAvailable={!dialog} target={active} matrix={matrices[active]} targets={targets} select={name => setView(old => ({ ...old, active:name }))}
             edit={edit} replace={replace} text={target => setDialog({ name:"text", target })}
             scan={() => showScan()} drag={drag}
             clear={() => replace(active, matrices[active].map(row => row.map(() => "")))} calc={compute} toast={notify} />

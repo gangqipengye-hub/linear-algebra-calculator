@@ -153,9 +153,13 @@ public final class MainActivity extends Activity {
         webView.evaluateJavascript("""
                 (() => {
                     const dialog = document.querySelector('dialog[open]');
-                    if (!dialog) return false;
-                    dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
-                    return true;
+                    if (dialog) {
+                        dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+                        return true;
+                    }
+                    const closeKeypad = document.querySelector('[data-close-keypad]');
+                    if (closeKeypad) closeKeypad.click();
+                    return Boolean(closeKeypad);
                 })()
                 """, handled -> {
             if (!isFinishing() && !"true".equals(handled)) finish();

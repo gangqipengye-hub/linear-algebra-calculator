@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { calculate, LIMIT, parseText } from "../dist/js/math.js";
-import { parseClipboardMatrix, readDraft, splitAugmented } from "../src/workbench.mjs";
+import { editNumberText, parseClipboardMatrix, readDraft, splitAugmented } from "../src/workbench.mjs";
+
+test("数字键盘按选区编辑，支持替换、退格和单元格长度上限", () => {
+  assert.deepEqual(editNumberText("12/3", 0, 4, "-", 40), {value: "-", caret: 1});
+  assert.deepEqual(editNumberText("1e2", 2, 2, "+", 40), {value: "1e+2", caret: 3});
+  assert.deepEqual(editNumberText("-2/3", 2, 3, "Backspace", 40), {value: "-23", caret: 2});
+  assert.deepEqual(editNumberText("-2/3", 4, 4, "Backspace", 40), {value: "-2/", caret: 3});
+  assert.deepEqual(editNumberText("3", 0, 0, "Backspace", 40), {value: "3", caret: 0});
+  const full = "1".repeat(40);
+  assert.deepEqual(editNumberText(full, 40, 40, "2", 40), {value: full, caret: 40});
+});
 
 test("矩阵格粘贴区分单值、紧凑竖线与显式空单元格", () => {
   assert.equal(parseClipboardMatrix("7/9"), null);
