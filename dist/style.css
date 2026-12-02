@@ -285,7 +285,86 @@ kbd { background: #fafbf9; border: 1px solid #dfe2dc; border-radius: 4px; paddin
 }
 .result-box .matrix-display { --bracket-ink: #bfaeea; color: #fcf7ff; }
 
+.spectrum-tabs {
+  display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px;
+  margin: 12px 13px 0; padding: 4px; background: #ece6f6; border: 1px solid #fff9; border-radius: 14px;
+}
+.spectrum-tabs button {
+  display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 42px;
+  border-radius: 10px; color: #534469; font-size: 13px; font-weight: 660;
+}
+.spectrum-tabs button[aria-selected="true"] {
+  color: #3d2d73; background: #fff; box-shadow: inset 0 0 0 1px #fff, 0 2px 6px #4c377429;
+}
+.spectrum-tabs .icon svg { width: 17px; height: 17px; }
+.spectrum-view { display: grid; gap: 12px; min-width: 0; padding: 13px; }
+.spectrum-summary {
+  display: grid; gap: 5px; padding: 14px 15px; color: #fff8ff; border-radius: 14px;
+  background: radial-gradient(ellipse at 99% 0%, #7767b0be, transparent 68%), linear-gradient(150deg, #49356e, #2e284f 75%);
+  box-shadow: inset 0 1px #e7d9ff70, 0 4px 12px #38274c25;
+}
+.spectrum-summary h3 { font-size: 22px; line-height: 1.25; }
+.spectrum-summary p { color: #eee4ff; font-size: 13px; }
+.spectrum-eigen-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.spectrum-eigen-grid > :only-child { grid-column: 1 / -1; }
+.eigen-card, .spectrum-factor, .spectrum-steps li {
+  min-width: 0; padding: 11px; background: #fffdfff0; border: 1px solid #e5deee; border-radius: 12px;
+}
+.eigen-card { border-block-start: 3px solid var(--eigen-color); }
+.eigen-card h3, .spectrum-factor h3, .spectrum-steps h3 { font-size: 14px; }
+.eigen-card h3 { color: var(--eigen-color); }
+.eigen-card p, .spectrum-steps p, .spectrum-graph p { color: var(--secondary); font-size: 13px; }
+.spectrum-formula { min-width: 0; max-width: 100%; padding: 7px 1px; overflow: auto hidden; color: #392c58; font-size: 15px; }
+.spectrum-formula .katex { white-space: nowrap; }
+.spectrum-factor-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.spectrum-factor-title span, .spectrum-steps .spectrum-verified { display: inline-flex; gap: 4px; align-items: center; color: #176356; }
+.spectrum-factor-title > span { padding: 2px 7px; border-radius: 20px; background: #e7f6f0; font: 650 12px var(--mono); }
+.spectrum-factor-title svg, .spectrum-verified svg { width: 15px; height: 15px; }
+.spectrum-steps { display: grid; gap: 8px; list-style: none; counter-reset: spectrum-step; margin: 0; padding: 0; }
+.spectrum-steps li { counter-increment: spectrum-step; }
+.spectrum-steps h3 { display: flex; align-items: center; gap: 7px; margin-bottom: 4px; }
+.spectrum-steps h3::before {
+  content: counter(spectrum-step); display: grid; place-items: center; inline-size: 22px; block-size: 22px;
+  background: #eee6fb; color: #54418a; border-radius: 7px; font: 650 12px var(--mono);
+}
+.spectrum-step-root { margin-top: 7px; padding: 1px 7px; border-inline-start: 2px solid #d0c2ec; background: #f8f5fc; }
+.spectrum-graph { min-width: 0; }
+.spectrum-graph figure {
+  display: grid; justify-items: center; margin: 0 0 12px; padding: 8px 8px 10px;
+  background: #fbf9ff; border: 1px solid #dfd7ed; border-radius: 12px;
+}
+.spectrum-graph svg { display: block; width: 100%; max-width: 440px; }
+.graph-warp-grid { stroke: #b3a4d7; stroke-width: .75; opacity: .72; }
+.graph-axis { stroke: #988da7; stroke-width: 1.1; }
+.graph-unit { stroke: #546d84; stroke-width: 1.6; stroke-dasharray: 4 4; fill: #a9c7dd3b; }
+.graph-image { fill: #9278de60; stroke: #6a57b2; stroke-width: 1.8; }
+.graph-eigen { stroke-width: 1.5; stroke-dasharray: 7 3; }
+.spectrum-graph figcaption { display: flex; justify-content: center; flex-wrap: wrap; gap: 3px 11px; color: var(--secondary); font-size: 11px; }
+.graph-legend { display: inline-flex; align-items: center; gap: 4px; }
+.graph-legend::before { content: ""; width: 12px; border-block-start: 2px solid #6a57b2; }
+.graph-legend-unit::before { border-block-start: 2px dashed #546d84; }
+.graph-legend-direction::before { border-block-start: 2px dashed #007b78; }
+.spectrum-scrub { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: #4b3b71; font-size: 13px; font-weight: 660; }
+.spectrum-scrub output { font-family: var(--mono); }
+.spectrum-graph input { width: 100%; min-height: 34px; margin-inline: 0; accent-color: #6550a5; }
+.spectrum-graph p { margin-block: 4px; }
+
+@media (min-width: 741px) {
+  .worksheet:has(.spectrum-panel) { grid-template-columns: minmax(0,.86fr) minmax(0,1.14fr); align-items: start; }
+}
+@media (max-width: 740px) {
+  .layout:has(.spectrum-panel) { padding-bottom: calc(83px + env(safe-area-inset-bottom)); }
+  .spectrum-mobile-tabs {
+    position: fixed; z-index: 9; inset: auto 0 max(8px,env(safe-area-inset-bottom));
+    width: min(440px,calc(100% - 24px)); margin: 0 auto; padding: 5px;
+    background: #efe8faf2; border: 1px solid #fff; box-shadow: inset 0 1px #fff, 0 5px 20px #30204d38;
+  }
+  .spectrum-mobile-tabs button { min-height: 45px; }
+  body:has(.spectrum-mobile-tabs) .toast { bottom: calc(73px + env(safe-area-inset-bottom)); }
+}
+
 body:has(.matrix-keypad) .layout { padding-bottom: min(70dvh, 370px); }
+body:has(.matrix-keypad) .spectrum-mobile-tabs { visibility: hidden; }
 .matrix-keypad {
   position: fixed; inset: auto 0 0; z-index: 15; width: min(100%, 440px); max-height: min(70dvh, 370px);
   margin-inline: auto; overflow: auto; overscroll-behavior: contain; padding: 10px 12px max(12px, env(safe-area-inset-bottom));

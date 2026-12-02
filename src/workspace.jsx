@@ -6,6 +6,7 @@ import { LIMIT, POWER_LIMIT, operations, calculate, validateGrid, parseText, asT
 import { Button, Icon, Modal, Select, Tag, TextArea } from "./ui.jsx";
 import { Scanner } from "./scanner.jsx";
 import { MatrixKeypad } from "./keypad.jsx";
+import { SpectrumPanel } from "./spectrum.jsx";
 import { augmentedTarget, editNumberText, operationOptions, parseClipboardMatrix, readDraft, splitAugmented } from "./workbench.mjs";
 
 const rowsOf = (n, fn) => Array.from({ length: n }, (_, i) => fn(i));
@@ -39,7 +40,8 @@ function savedCover() {
 const groups = [
   { name: "矩阵属性", items: ["det", "rank", "cofactor"] },
   { name: "矩阵运算", items: ["inverse", "adjugate", "power", "transpose", "multiply", "add", "subtract"] },
-  { name: "线性系统", items: ["rref", "solve", "cramer", "nullspace", "colspace"] }
+  { name: "线性系统", items: ["rref", "solve", "cramer", "nullspace", "colspace"] },
+  { name: "特征分析", items: ["eigen2"] }
 ];
 const meta = {
   det: ["|A|", "计算方阵的行列式，并查看每一步行变换。"],
@@ -56,10 +58,12 @@ const meta = {
   rref: ["R", "通过高斯–约旦消元得到行最简形。"],
   nullspace: ["ker", "求齐次方程组 Ax = 0 的基础解系和零空间维数。"],
   colspace: ["Col", "找出原矩阵中构成列空间一组基的列，并计算维数。"],
-  solve: ["Ax", "输入系数矩阵 A 和常数列 b，求解线性方程组。"]
+  solve: ["Ax", "输入系数矩阵 A 和常数列 b，求解线性方程组。"],
+  eigen2: ["λ", "输入 2 × 2 矩阵，求特征值和特征空间，并查看对角化验算及二维变换。"]
 };
 const samples = [
   { title: "对称矩阵的行列式", note: "三阶方阵 · 整数", op: "det", A: [["2","1","0"],["1","3","1"],["0","1","2"]] },
+  { title: "二阶矩阵的特征值与对角化", note: "实特征值 · 验算 AP = PD", op: "eigen2", A: [["2","1"],["0","1"]] },
   { title: "求齐次方程组的基础解系", note: "四个未知数 · 两个自由变量", op: "nullspace", A: [["1","2","0","-1"],["0","0","2","1"]] },
   { title: "求二阶矩阵的逆", note: "二阶方阵 · 分数结果", op: "inverse", A: [["4","1"],["2","3"]] },
   { title: "两个矩阵相乘", note: "2 × 3 与 3 × 2", op: "multiply", A: [["1","2","3"],["0","-1","2"]], B: [["2","0"],["1","3"],["4","-1"]] },
@@ -549,7 +553,9 @@ function App() {
             scan={() => showScan()} drag={drag}
             options={options} changeOptions={next => setView(old => ({ ...old, options: next, result: null, issue: "" }))}
             clear={() => replace(active, matrices[active].map(row => row.map(() => "")))} calc={compute} toast={notify} />
-          <Results panelRef={resultPanel} result={result} issue={issue} op={op} matrix={matrices.A} copy={copyResult} animated={animated} back={() => revealPanel(inputPanel)} />
+          {result?.kind === "spectrum"
+            ? <SpectrumPanel panelRef={resultPanel} data={result} copy={copyResult} back={() => revealPanel(inputPanel)} />
+            : <Results panelRef={resultPanel} result={result} issue={issue} op={op} matrix={matrices.A} copy={copyResult} animated={animated} back={() => revealPanel(inputPanel)} />}
         </div>
         <Steps steps={result?.steps} expanded={steps} toggle={() => setSteps(!steps)} />
       </> : <History history={history} restore={restore} clear={() => setDialog({ name:"clear-history" })} back={() => setPage("work")} />}

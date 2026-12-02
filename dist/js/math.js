@@ -78,6 +78,7 @@ export const operations = {
   adjugate:{name:"伴随矩阵",formula:"adj(A)",icon:"rows",square:true},
   power:{name:"矩阵的幂",formula:"Aᵏ",icon:"multiply",square:true},
   cramer:{name:"克莱姆法则",formula:"xᵢ = Dᵢ/D",icon:"solve",square:true,second:"b"},
+  eigen2:{name:"特征值与对角化",formula:"Av = λv",icon:"eigen",size:2},
   inverse:{name:"逆矩阵",formula:"A⁻¹",icon:"inverse"},
   multiply:{name:"矩阵乘法",formula:"A × B",icon:"multiply",second:"B"},
   solve:{name:"线性方程组",formula:"Ax = b",icon:"solve",second:"b"},
@@ -122,6 +123,105 @@ const multiply = (left, right) => {
 const scalarResult = (value, steps) => ({kind: "scalar", value: String(value), steps});
 const matrixResult = (matrix, steps) => ({kind: "matrix", matrix: formatted(matrix), steps});
 export const POWER_LIMIT = 16;
+
+function integerSqrt(n) {
+  if (n < 2n) return n;
+  let root = 1n << BigInt(Math.ceil(n.toString(2).length / 2));
+  let next = (root + n / root) / 2n;
+  while (next < root) {
+    root = next;
+    next = (root + n / root) / 2n;
+  }
+  return root;
+}
+
+const abs = value => value[0] < 0n ? neg(value) : value;
+const numeric = ([n, d]) => Number(n) / Number(d);
+const texRational = ([n, d]) => d === 1n ? String(n) : (n < 0n ? "-" : "") + "\\frac{" + (n < 0n ? -n : n) + "}{" + d + "}";
+const rationalLabel = value => ({ text: fmt(value), tex: texRational(value) });
+
+function spectrum2(A) {
+  const [[a,b],[c,d]] = A;
+  const two = [2n, 1n];
+  const trace = add(a, d), determinant = sub(mul(a, d), mul(b, c));
+  const center = div(trace, two);
+  const discriminant = sub(mul(trace, trace), mul([4n, 1n], determinant));
+  const delta = div(discriminant, [4n, 1n]);
+  const isComplex = delta[0] < 0n;
+  const [n, denominator] = abs(delta);
+  const rootN = integerSqrt(n), rootD = integerSqrt(denominator);
+  const squareRoot = rootN * rootN === n && rootD * rootD === denominator ? rational(rootN, rootD) : null;
+  const radicand = isComplex && squareRoot ? [-1n, 1n] : delta;
+  const lift = (value, coefficient = zero) => [value, coefficient];
+  const sum = ([u,v], [x,y]) => [add(u,x), add(v,y)];
+  const product = ([u,v], [x,y]) => [add(mul(u,x), mul(mul(v,y), radicand)), add(mul(u,y), mul(v,x))];
+  const equal = ([u,v], [x,y]) => !nz(sub(u,x)) && !nz(sub(v,y));
+  const divideBy = ([u,v], divisor) => [div(u, divisor), div(v, divisor)];
+  const shift = (entry, [u,v]) => [sub(entry, u), neg(v)];
+
+  function radicalLabel([u,v], latex) {
+    const format = latex ? texRational : fmt;
+    if (!nz(v)) return format(u);
+    const magnitude = abs(v);
+    const root = latex ? "\\sqrt{" + format(abs(radicand)) + "}" : "√(" + format(abs(radicand)) + ")";
+    const atom = isComplex ? (squareRoot ? "i" : "i" + root) : root;
+    const scale = equal(lift(magnitude), lift(one)) ? "" : format(magnitude) + (latex ? "\\," : "·");
+    const real = nz(u) ? format(u) : "";
+    const sign = v[0] < 0n ? "-" : real ? "+" : "";
+    return real + sign + scale + atom;
+  }
+  const label = value => ({text: radicalLabel(value, false), tex: radicalLabel(value, true)});
+  const display = matrix => matrix.map(row => row.map(label));
+  const repeated = !nz(delta);
+  const scalar = repeated && !nz(b) && !nz(c) && !nz(sub(a,d));
+  const lambda = sign => {
+    const direction = sign === 1 ? one : neg(one);
+    if (!isComplex && squareRoot) return lift(add(center, mul(direction, squareRoot)));
+    return lift(center, isComplex && squareRoot ? mul(direction, squareRoot) : direction);
+  };
+  function eigenvector(value) {
+    if (nz(b)) return [lift(one), divideBy(sum(value, lift(neg(a))), b)];
+    if (nz(c)) return [divideBy(sum(value, lift(neg(d))), c), lift(one)];
+    return equal(value, lift(a)) ? [lift(one), lift(zero)] : [lift(zero), lift(one)];
+  }
+  const roots = repeated ? [lambda(1)] : [lambda(1), lambda(-1)];
+  const spaces = roots.map(value => ({value, vectors: scalar ? ident(2).map(row => row.map(entry => lift(entry))) : [eigenvector(value)]}));
+  const vectors = spaces.flatMap(space => space.vectors);
+  const diagonalValues = spaces.flatMap(space => space.vectors.map(() => space.value));
+  let diagonalization = null;
+  if (vectors.length === 2) {
+    const P = transpose(vectors);
+    const D = diagonalValues.map((value, i) => diagonalValues.map((_, j) => i === j ? value : lift(zero)));
+    const AP = A.map(row => vectors.map(vector => sum(product(lift(row[0]), vector[0]), product(lift(row[1]), vector[1]))));
+    const PD = P.map(row => row.map((entry, j) => product(entry, diagonalValues[j])));
+    diagonalization = {P: display(P), D: display(D), AP: display(AP), PD: display(PD),
+      verified: AP.every((row, i) => row.every((entry, j) => equal(entry, PD[i][j])))};
+  }
+  const detail = scalar ? "A 是数量矩阵，整个平面都是特征空间，任意一组平面基均可用于对角化。"
+    : repeated ? "重根只有一个线性无关的特征向量，无法对角化。"
+    : isComplex ? "有两个共轭复特征值，可在复数域对角化。"
+    : "两个不同的实特征值给出两条独立的特征方向，可在实数域对角化。";
+  const polynomial = (latex = false) => {
+    const format = latex ? texRational : fmt;
+    const term = (coefficient, variable) => nz(coefficient)
+      ? (coefficient[0] < 0n ? "-" : "+") + (variable && fmt(abs(coefficient)) === "1" ? "" : format(abs(coefficient))) + variable : "";
+    return (latex ? "\\lambda^2" : "λ²") + term(neg(trace), latex ? "\\lambda" : "λ") + term(determinant, "");
+  };
+  const toPoint = ([u,v]) => numeric(u) + (nz(v) ? numeric(v) * Math.sqrt(numeric(delta)) : 0);
+  return {
+    kind: "spectrum",
+    value: diagonalization ? (isComplex ? "可复对角化" : "可实对角化") : "不可对角化",
+    detail, trace: rationalLabel(trace), determinant: rationalLabel(determinant), discriminant: rationalLabel(discriminant),
+    polynomial: {text: polynomial(), tex: polynomial(true)},
+    roots: spaces.map(({value, vectors}) => ({
+      value: label(value), multiplicity: repeated ? 2 : 1, vectors: display(vectors),
+      shifted: display([[shift(a, value), lift(b)], [lift(c), shift(d, value)]])
+    })),
+    diagonalization,
+    graph: { matrix: A.map(row => row.map(numeric)), directions: isComplex || scalar ? [] : vectors.map(vector => vector.map(toPoint)),
+      note: isComplex ? "复特征值在实平面上没有对应的特征方向。" : scalar ? "每条经过原点的直线都是特征方向。" : "" }
+  };
+}
 
 function determinant(matrix) {
   const size = matrix.length;
@@ -234,7 +334,9 @@ function parameterExpression(constant, terms) {
 export function calculate(op, rawA, rawB, options = {}) {
   if(!Object.hasOwn(operations,op))throw Error("请选择运算。");
   const A=validateGrid(rawA,"矩阵 A "), rows=A.length, cols=A[0].length;
-  const {second, square} = operations[op];
+  const {second, square, size} = operations[op];
+  if (size && (rows !== size || cols !== size)) throw Error("此专题需要 2 × 2 矩阵。请修改行列数或载入二阶示例。");
+  if (op === "eigen2") return spectrum2(A);
   if((square||op==="det"||op==="inverse") && rows!==cols)throw Error("此运算需要方阵。请将矩阵 A 的行数和列数设为相同。");
   const B=second ? validateGrid(rawB,second==="b"?"向量 b ":"矩阵 B ") : null;
   const scalar=scalarResult, matrix=matrixResult;
@@ -306,6 +408,19 @@ export function calculate(op, rawA, rawB, options = {}) {
   return {kind:"solution",value:free.length?"无穷多解":"唯一解",expressions,detail,steps};
 }
 export function asText(op,result){
+  if (result.kind === "spectrum") {
+    const lines = [result.value, "p(λ) = " + result.polynomial.text];
+    result.roots.forEach(({value,vectors}) => {
+      lines.push("λ = " + value.text, "特征空间基：" + vectors.map(vector => "(" + vector.map(entry => entry.text).join(", ") + ")ᵀ").join("，"));
+    });
+    if (result.diagonalization) {
+      for (const name of ["P", "D", "AP", "PD"]) {
+        lines.push(name + " =\n" + result.diagonalization[name].map(row => row.map(entry => entry.text).join("\t")).join("\n"));
+      }
+      if (result.diagonalization.verified) lines.push("AP = PD");
+    }
+    return [...lines, result.detail].join("\n");
+  }
   const formula = result.formula || operations[op].formula;
   if (result.kind === "basis") return [formula + " · " + result.value, ...basisLines(result), result.detail].join("\n");
   const value=result.matrix?result.matrix.map(r=>r.join("\t")).join("\n"):result.value;

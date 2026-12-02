@@ -2,6 +2,56 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {asText, calculate as calc, number, parseText, validateGrid} from "../dist/js/math.js";
 
+const values = entries => entries.map(entry => entry.text);
+
+test("二阶特征分析精确生成特征多项式、特征空间与 AP = PD", () => {
+  const result = calc("eigen2", [[2, 1], [0, 1]]);
+  assert.equal(result.polynomial.text, "λ²-3λ+2");
+  assert.deepEqual(result.roots.map(root => root.value.text), ["2", "1"]);
+  assert.deepEqual(result.roots.map(root => values(root.vectors[0])), [["1", "0"], ["1", "-1"]]);
+  assert.deepEqual(result.roots.map(root => root.shifted.map(values)), [[["0", "1"], ["0", "-1"]], [["1", "1"], ["0", "0"]]]);
+  const {P, D, AP, PD, verified} = result.diagonalization;
+  assert.deepEqual(P.map(values), [["1", "1"], ["0", "-1"]]);
+  assert.deepEqual(D.map(values), [["2", "0"], ["0", "1"]]);
+  assert.deepEqual(AP.map(values), [["2", "1"], ["0", "-1"]]);
+  assert.deepEqual(AP, PD);
+  assert.equal(verified, true);
+  assert.match(asText("eigen2", result), /AP =\n2\t1\n0\t-1\nPD =\n2\t1\n0\t-1\nAP = PD/);
+  assert.throws(() => calc("eigen2", [[1, 2, 3], [4, 5, 6]]), /2 × 2/);
+});
+
+test("二阶特征分析保留分数、根式和复数", () => {
+  const cases = [
+    {A: [[0, "1/2"], ["1/8", 0]], roots: ["1/4", "-1/4"], polynomial: "λ²-1/16"},
+    {A: [[0, 2], [1, 0]], roots: ["√(2)", "-√(2)"], polynomial: "λ²-2"},
+    {A: [[0, -1], [1, 0]], roots: ["i", "-i"], polynomial: "λ²+1"},
+    {A: [[0, -2], [1, 0]], roots: ["i√(2)", "-i√(2)"], polynomial: "λ²+2"}
+  ];
+  for (const {A, roots, polynomial} of cases) {
+    const result = calc("eigen2", A);
+    assert.deepEqual(result.roots.map(root => root.value.text), roots);
+    assert.equal(result.polynomial.text, polynomial);
+    assert.equal(result.diagonalization.verified, true);
+    assert.deepEqual(result.diagonalization.AP, result.diagonalization.PD);
+  }
+  const rotation = calc("eigen2", [[0, -1], [1, 0]]);
+  assert.equal(rotation.value, "可复对角化");
+  assert.deepEqual(rotation.graph.directions, []);
+});
+
+test("二阶特征分析用特征空间维数区分重根矩阵", () => {
+  const scalar = calc("eigen2", [[2, 0], [0, 2]]);
+  assert.equal(scalar.value, "可实对角化");
+  assert.equal(scalar.roots[0].multiplicity, 2);
+  assert.deepEqual(scalar.roots[0].vectors.map(values), [["1", "0"], ["0", "1"]]);
+  assert.equal(scalar.diagonalization.verified, true);
+  const jordan = calc("eigen2", [[2, 1], [0, 2]]);
+  assert.equal(jordan.value, "不可对角化");
+  assert.equal(jordan.roots[0].multiplicity, 2);
+  assert.deepEqual(jordan.roots[0].vectors.map(values), [["1", "0"]]);
+  assert.equal(jordan.diagonalization, null);
+});
+
 test("代数余子式使用指定行列和符号；一阶空子式取 1", () => {
   const result = calc("cofactor", [["1/2", 2], ["3/4", 4]], undefined, {row: 1, column: 2});
   assert.equal(result.value, "-3/4");
