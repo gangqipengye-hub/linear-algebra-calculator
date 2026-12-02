@@ -1,0 +1,42 @@
+plugins {
+    id 'com.android.application'
+}
+
+def webAssets = layout.buildDirectory.dir('generated/kotominoAssets')
+
+android {
+    namespace 'io.github.gangqipengyehub.kotomino'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'io.github.gangqipengyehub.kotomino'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    sourceSets.main.assets.srcDir(webAssets)
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.13.0'
+}
+
+def syncWebAssets = tasks.register('syncWebAssets', Sync) {
+    from(rootProject.file('../dist')) {
+        exclude 'downloads/**'
+        // Preserve the gzip bytes that Tesseract expects. AAPT unpacks .gz assets.
+        rename(/(.+\.gz)$/, '$1.bin')
+    }
+    into(webAssets)
+}
+
+tasks.named('preBuild').configure {
+    dependsOn(syncWebAssets)
+}

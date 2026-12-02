@@ -45,6 +45,19 @@ npm run build
 
 React 前端用 esbuild 构建。按钮、尺寸选择器、表单、标签、卡片、提示和弹窗使用 Element Plus 的官方 Theme Chalk 样式，交互由 React 和浏览器原生控件提供。玻璃界面由 CSS 实现，矩阵格保留实色底。预构建版本可直接运行。
 
+## Android 版
+
+支持 Android 8.0 及以上。应用把 `dist/`、Tesseract 和识别模型随 APK 打包。可通过系统图片选择器导入截图，草稿和计算历史保存在应用内。设备需启用支持 WebAssembly 的 Android System WebView。
+
+用 Android Studio 打开 `android/`，或安装 JDK 17、Android SDK 35 和 Build Tools 35.0.0 后，从仓库根目录执行下列命令。若修改了前端源码，先在仓库根目录运行 `npm ci` 和 `npm run build`。
+
+```sh
+cd android
+./gradlew :app:assembleDebug
+```
+
+Windows 使用 `gradlew.bat :app:assembleDebug`。生成的调试 APK 位于 `android/app/build/outputs/apk/debug/app-debug.apk`，可用 `adb install -r` 安装到已连接的 Android 设备。
+
 ## 验证
 
 ```sh

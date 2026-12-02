@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">kotomino线性代数计算器</string>
+    <string name="no_image_picker">此设备没有可用的图片选择器。</string>
+    <string name="invalid_image">无法读取这张图片，请重新选择。</string>
+</resources>
