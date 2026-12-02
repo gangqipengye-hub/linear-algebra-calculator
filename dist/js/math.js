@@ -74,6 +74,10 @@ export function parseText(text, maxColumns=LIMIT) {
 }
 export const operations = {
   det:{name:"行列式",formula:"det(A)",icon:"det"},
+  cofactor:{name:"代数余子式",formula:"Cᵢⱼ",icon:"det",square:true},
+  adjugate:{name:"伴随矩阵",formula:"adj(A)",icon:"rows",square:true},
+  power:{name:"矩阵的幂",formula:"Aᵏ",icon:"multiply",square:true},
+  cramer:{name:"克莱姆法则",formula:"xᵢ = Dᵢ/D",icon:"solve",square:true,second:"b"},
   inverse:{name:"逆矩阵",formula:"A⁻¹",icon:"inverse"},
   multiply:{name:"矩阵乘法",formula:"A × B",icon:"multiply",second:"B"},
   solve:{name:"线性方程组",formula:"Ax = b",icon:"solve",second:"b"},
@@ -86,14 +90,14 @@ export const operations = {
   subtract:{name:"矩阵减法",formula:"A − B",icon:"minus",second:"B"}
 };
 
-function eliminate(matrix, pivotColumns, reduced=true) {
+function eliminate(matrix, pivotColumns, reduced=true, recordSteps=true) {
   const m = matrix.map(row => row.slice()), pivots=[], steps=[];
   let product=one, swaps=0;
   for (let j=0;j<pivotColumns && pivots.length<m.length;j++) {
     const i=pivots.length, k=m.findIndex((row,r) => r>=i && nz(row[j]));
     if(k<0) continue;
     const actions=[];
-    if(i!==k){[m[i],m[k]]=[m[k],m[i]]; swaps++; actions.push(R(i)+" ↔ "+R(k));}
+    if(i!==k){[m[i],m[k]]=[m[k],m[i]]; swaps++; if (recordSteps) actions.push(R(i)+" ↔ "+R(k));}
     const p=m[i][j];
     product=mul(product,p);
     if(reduced && fmt(p)!=="1"){m[i]=m[i].map(v=>div(v,p));actions.push(R(i)+" ÷ ("+fmt(p)+")");}
@@ -101,15 +105,90 @@ function eliminate(matrix, pivotColumns, reduced=true) {
       if(r===i || !nz(m[r][j])) continue;
       const f=div(m[r][j],m[i][j]);
       m[r]=m[r].map((v,c)=>sub(v,mul(f,m[i][c])));
-      actions.push(R(r)+" ← "+R(r)+" − ("+fmt(f)+")"+R(i));
+      if (recordSteps) actions.push(R(r)+" ← "+R(r)+" − ("+fmt(f)+")"+R(i));
     }
     pivots.push(j);
-    steps.push({title:"第 "+(j+1)+" 列取主元 "+fmt(p),body:actions.join("，") || "这一列已满足主元条件。",matrix:formatted(m)});
+    if (recordSteps) steps.push({title:"第 "+(j+1)+" 列取主元 "+fmt(p),body:actions.join("，") || "这一列已满足主元条件。",matrix:formatted(m)});
   }
   return {m,pivots,steps,product:swaps%2?neg(product):product,swaps};
 }
 const dot=(a,b)=>a.reduce((s,v,i)=>add(s,mul(v,b[i])),zero);
 const freeColumns = (columns, pivots) => Array.from({length: columns}, (_, j) => j).filter(j => !pivots.includes(j));
+const transpose = matrix => matrix[0].map((_, j) => col(matrix, j));
+const multiply = (left, right) => {
+  const columns = transpose(right);
+  return left.map(row => columns.map(column => dot(row, column)));
+};
+const scalarResult = (value, steps) => ({kind: "scalar", value: String(value), steps});
+const matrixResult = (matrix, steps) => ({kind: "matrix", matrix: formatted(matrix), steps});
+export const POWER_LIMIT = 16;
+
+function determinant(matrix) {
+  const size = matrix.length;
+  const { pivots, product } = eliminate(matrix, size, false, false);
+  return pivots.length === size ? product : zero;
+}
+
+function cofactor(matrix, row, column) {
+  const minor = matrix.filter((_, i) => i !== row).map(values => values.filter((_, j) => j !== column));
+  const value = determinant(minor);
+  const sign = (row + column) % 2 ? -1 : 1;
+  return { minor, determinant: value, sign, value: sign < 0 ? neg(value) : value };
+}
+
+function inverseByElimination(A) {
+  const I = ident(A.length);
+  return eliminate(A.map((row, i) => row.concat(I[i])), A.length);
+}
+
+function matrixPower(A, exponent) {
+  if (!Number.isInteger(exponent) || Math.abs(exponent) > POWER_LIMIT) {
+    throw Error("指数必须是 −" + POWER_LIMIT + " 到 " + POWER_LIMIT + " 的整数。");
+  }
+  const formula = "A^" + (exponent < 0 ? "(" + exponent + ")" : exponent);
+  const steps = [];
+  let base = A;
+  if (exponent < 0) {
+    const inverse = inverseByElimination(A);
+    steps.push(...inverse.steps);
+    if (inverse.pivots.length !== A.length) {
+      return { kind: "message", value: "负整数幂不存在", detail: "矩阵 A 不可逆，无法计算负整数幂。", formula, steps };
+    }
+    base = inverse.m.map(row => row.slice(A.length));
+    steps.push({title: "求逆矩阵", body: "将负整数幂转成 (A⁻¹)^" + (-exponent) + "。", matrix: formatted(base)});
+  }
+  let result = ident(A.length);
+  if (exponent === 0) steps.push({title: "零次幂", body: "方阵的零次幂等于同阶单位矩阵。"});
+  let factor = 1, accumulated = 0;
+  for (let remaining = Math.abs(exponent); remaining > 0; remaining = Math.floor(remaining / 2)) {
+    if (remaining % 2) {
+      result = multiply(result, base);
+      steps.push({title: "乘入当前因子", body: "已累计 " + accumulated + " 次，乘入 " + factor + " 次幂。", matrix: formatted(result)});
+      accumulated += factor;
+    }
+    if (remaining > 1) {
+      base = multiply(base, base);
+      steps.push({title: "平方", body: "用两份 " + factor + " 次幂得到 " + (factor * 2) + " 次幂。", matrix: formatted(base)});
+      factor *= 2;
+    }
+  }
+  return { ...matrixResult(result, steps), formula };
+}
+
+function cramer(A, b) {
+  const D = determinant(A);
+  const steps = [{title: "计算系数行列式 D", body: "D = det(A) = " + fmt(D), matrix: formatted(A)}];
+  if (!nz(D)) return {kind: "message", value: "克莱姆法则不适用", detail: "D = 0。可用「线性方程组」判断是无解还是有无穷多解。", steps};
+  const expressions = A[0].map((_, j) => {
+    const replaced = A.map((row, i) => row.map((value, k) => k === j ? b[i][0] : value));
+    const numerator = determinant(replaced);
+    const Dj = "D" + subscript(j + 1);
+    const solution = fmt(div(numerator, D));
+    steps.push({title: "用 b 替换第 " + (j + 1) + " 列", body: Dj + " = " + fmt(numerator) + "，" + X(j) + " = " + Dj + "/D = " + solution, matrix: formatted(replaced)});
+    return X(j) + " = " + solution;
+  });
+  return {kind: "solution", value: "唯一解", expressions, detail: "D ≠ 0，每个未知数由替换列后的行列式除以 D 得到。", steps};
+}
 
 function subspace(op, A) {
   const columns = A[0].length;
@@ -152,13 +231,32 @@ function parameterExpression(constant, terms) {
   });
   return parts.join("") || "0";
 }
-export function calculate(op, rawA, rawB) {
+export function calculate(op, rawA, rawB, options = {}) {
   if(!Object.hasOwn(operations,op))throw Error("请选择运算。");
   const A=validateGrid(rawA,"矩阵 A "), rows=A.length, cols=A[0].length;
-  const B=operations[op].second ? validateGrid(rawB,op==="solve"?"向量 b ":"矩阵 B ") : null;
-  if((op==="det"||op==="inverse") && rows!==cols)throw Error("此运算需要方阵。请将矩阵 A 的行数和列数设为相同。");
-  const scalar=(v,steps)=>({kind:"scalar",value:String(v),steps});
-  const matrix=(m,steps)=>({kind:"matrix",matrix:formatted(m),steps});
+  const {second, square} = operations[op];
+  if((square||op==="det"||op==="inverse") && rows!==cols)throw Error("此运算需要方阵。请将矩阵 A 的行数和列数设为相同。");
+  const B=second ? validateGrid(rawB,second==="b"?"向量 b ":"矩阵 B ") : null;
+  const scalar=scalarResult, matrix=matrixResult;
+  if (op === "cofactor") {
+    const { row = 1, column = 1 } = options;
+    if (!Number.isInteger(row) || !Number.isInteger(column) || row < 1 || column < 1 || row > rows || column > cols) {
+      throw Error("请选择矩阵范围内的行与列。");
+    }
+    const result = cofactor(A, row - 1, column - 1);
+    const { minor, sign, value } = result;
+    const steps = [{title: "删去指定行列", body: "删去第 " + row + " 行、第 " + column + " 列。", ...(minor.length ? {matrix: formatted(minor)} : {})},
+      {title: "乘上符号因子", body: (minor.length ? "子矩阵行列式为 " + fmt(result.determinant) + "。" : "空矩阵的行列式按约定取 1。") + sign + " × (" + fmt(result.determinant) + ") = " + fmt(value)}];
+    return {...scalar(fmt(value), steps), formula: "C" + subscript(row) + "," + subscript(column), detail: "第 " + row + " 行、第 " + column + " 列的代数余子式。"};
+  }
+  if (op === "adjugate") {
+    const cofactors = A.map((row, i) => row.map((_, j) => cofactor(A, i, j).value));
+    return matrix(transpose(cofactors), [
+      {title: "计算代数余子式矩阵", body: "在每个位置删去对应行列，对子矩阵行列式乘符号因子。", matrix: formatted(cofactors)},
+      {title: "转置余子式矩阵", body: "转置后的矩阵就是 adj(A)。"}
+    ]);
+  }
+  if (op === "power") return matrixPower(A, options.exponent ?? 2);
   if (op === "nullspace" || op === "colspace") return subspace(op, A);
   if(op==="det"){
     const e=eliminate(A,cols,false);
@@ -168,7 +266,7 @@ export function calculate(op, rawA, rawB) {
     return scalar(fmt(d),[start,...e.steps,last]);
   }
   if(op==="inverse"){
-    const e=eliminate(A.map((row,i)=>row.concat(ident(rows)[i])),cols);
+    const e=inverseByElimination(A);
     if(e.pivots.length!==rows) return {kind:"message",value:"不可逆",detail:"秩为 "+e.pivots.length+"，小于矩阵阶数 "+rows+"。",steps:e.steps};
     return matrix(e.m.map(row=>row.slice(cols)),[{title:"构造增广矩阵 [A | I]",body:"对两部分同步做初等行变换。"},...e.steps,{title:"取出右半部分",body:"左半部分为单位矩阵，右半部分就是 A 的逆矩阵。"}]);
   }
@@ -177,10 +275,10 @@ export function calculate(op, rawA, rawB) {
     const last={title:"数出主元",body:e.pivots.length?"主元位于第 "+e.pivots.map(c=>c+1).join("、")+" 列。":"矩阵的所有元素都为 0。"};
     return op==="rank"?scalar(e.pivots.length,[...e.steps,last]):matrix(e.m,[...e.steps,last]);
   }
-  if(op==="transpose")return matrix(A[0].map((_,j)=>col(A,j)),[{title:"交换行与列",body:"将 A 的第 i 行写入结果的第 i 列。"}]);
+  if(op==="transpose")return matrix(transpose(A),[{title:"交换行与列",body:"将 A 的第 i 行写入结果的第 i 列。"}]);
   if(op==="multiply"){
     if(cols!==B.length)throw Error("A 的列数必须等于 B 的行数。当前为 "+cols+" 和 "+B.length+"。");
-    const C=A.map(row=>B[0].map((_,j)=>dot(row,col(B,j))));
+    const C=multiply(A,B);
     return matrix(C,[{title:"确认乘法维度",body:rows+" × "+cols+" 乘以 "+B.length+" × "+B[0].length+"，结果有 "+rows+" 行 "+B[0].length+" 列。"},
       {title:"计算第一行第一列",body:A[0].map((v,i)=>"("+fmt(v)+") × ("+fmt(B[i][0])+")").join(" + ")+" = "+fmt(C[0][0])},
       {title:"逐项计算",body:"每个结果元素都是 A 对应行与 B 对应列的点积。"}]);
@@ -191,6 +289,7 @@ export function calculate(op, rawA, rawB) {
     return matrix(A.map((row,i)=>row.map((v,j)=>f(v,B[i][j]))),[{title:"按相同位置配对",body:"第 i 行第 j 列的两个元素依次"+(op==="add"?"相加。":"相减（A 减 B）。")}]);
   }
   if(B.length!==rows||B[0].length!==1)throw Error("向量 b 应有 "+rows+" 行、1 列。");
+  if(op==="cramer") return cramer(A,B);
   const e=eliminate(A.map((r,i)=>r.concat(B[i])),cols);
   const steps=[{title:"构造增广矩阵 [A | b]",body:"前面的列是各未知量的系数，最后一列是方程右侧的常数。"},...e.steps];
   const bad=e.m.find(r=>r.slice(0,cols).every(v=>!nz(v)) && nz(r[cols]));
@@ -207,7 +306,8 @@ export function calculate(op, rawA, rawB) {
   return {kind:"solution",value:free.length?"无穷多解":"唯一解",expressions,detail,steps};
 }
 export function asText(op,result){
-  if (result.kind === "basis") return [operations[op].formula + " · " + result.value, ...basisLines(result), result.detail].join("\n");
+  const formula = result.formula || operations[op].formula;
+  if (result.kind === "basis") return [formula + " · " + result.value, ...basisLines(result), result.detail].join("\n");
   const value=result.matrix?result.matrix.map(r=>r.join("\t")).join("\n"):result.value;
-  return operations[op].formula+(result.matrix?" =\n":" = ")+value+(result.expressions?"\n"+result.expressions.join("\n"):"")+(result.detail?"\n"+result.detail:"");
+  return formula+(result.matrix?" =\n":" = ")+value+(result.expressions?"\n"+result.expressions.join("\n"):"")+(result.detail?"\n"+result.detail:"");
 }

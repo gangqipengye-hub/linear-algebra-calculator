@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { calculate, LIMIT, parseText } from "../dist/js/math.js";
-import { editNumberText, parseClipboardMatrix, readDraft, splitAugmented } from "../src/workbench.mjs";
+import { editNumberText, operationOptions, parseClipboardMatrix, readDraft, splitAugmented } from "../src/workbench.mjs";
 
 test("数字键盘按选区编辑，支持替换、退格和单元格长度上限", () => {
   assert.deepEqual(editNumberText("12/3", 0, 4, "-", 40), {value: "-", caret: 1});
@@ -75,4 +75,12 @@ test("恢复未完成草稿和编辑位置，并拒绝损坏的草稿", () => {
   assert.equal(readDraft(JSON.stringify({ ...draft, matrices: { ...draft.matrices, b: [] } })), null);
   assert.equal(readDraft(JSON.stringify({ ...draft, op: "unknown" })), null);
   assert.equal(readDraft("truncated"), null);
+});
+
+test("恢复运算参数并随矩阵尺寸调整余子式位置", () => {
+  const A = [["1","2"],["3","4"]];
+  const draft = {op: "power", active: "A", matrices: {A, B: [["0"]], b: [["0"],["0"]]}, calculated: true, options: {exponent: -2}};
+  assert.deepEqual(readDraft(JSON.stringify(draft)), draft);
+  assert.deepEqual(operationOptions("power", A, {exponent: 17}), {exponent: 2});
+  assert.deepEqual(operationOptions("cofactor", A, {row: 8, column: 0}), {row: 2, column: 1});
 });

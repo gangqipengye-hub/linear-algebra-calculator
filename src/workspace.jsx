@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { GlassSurface, Scalar } from "app-effects";
-import { LIMIT, operations, calculate, validateGrid, parseText, asText, basisLines } from "../dist/js/math.js";
+import { LIMIT, POWER_LIMIT, operations, calculate, validateGrid, parseText, asText, basisLines } from "../dist/js/math.js";
 import { Button, Icon, Modal, Select, Tag, TextArea } from "./ui.jsx";
 import { Scanner } from "./scanner.jsx";
 import { MatrixKeypad } from "./keypad.jsx";
-import { augmentedTarget, editNumberText, parseClipboardMatrix, readDraft, splitAugmented } from "./workbench.mjs";
+import { augmentedTarget, editNumberText, operationOptions, parseClipboardMatrix, readDraft, splitAugmented } from "./workbench.mjs";
 
 const rowsOf = (n, fn) => Array.from({ length: n }, (_, i) => fn(i));
 const clone = m => m.map(row => row.slice());
@@ -37,12 +37,16 @@ function savedCover() {
 }
 
 const groups = [
-  { name: "矩阵属性", items: ["det", "rank"] },
-  { name: "矩阵运算", items: ["inverse", "transpose", "multiply", "add", "subtract"] },
-  { name: "线性系统", items: ["rref", "solve", "nullspace", "colspace"] }
+  { name: "矩阵属性", items: ["det", "rank", "cofactor"] },
+  { name: "矩阵运算", items: ["inverse", "adjugate", "power", "transpose", "multiply", "add", "subtract"] },
+  { name: "线性系统", items: ["rref", "solve", "cramer", "nullspace", "colspace"] }
 ];
 const meta = {
   det: ["|A|", "计算方阵的行列式，并查看每一步行变换。"],
+  cofactor: ["Cᵢⱼ", "选定一行一列，查看子矩阵和代数余子式。"],
+  adjugate: ["adj", "计算代数余子式矩阵并转置，奇异方阵也可计算。"],
+  power: ["Aᵏ", "求方阵的整数次幂。负次幂要求矩阵可逆。"],
+  cramer: ["Dᵢ/D", "用替换列后的行列式求唯一解，要求 det(A) ≠ 0。"],
   rank: ["r", "将矩阵化为阶梯形，数出线性无关的行。"],
   inverse: ["A⁻¹", "通过初等行变换求方阵的逆，检查矩阵是否可逆。"],
   transpose: ["Aᵀ", "将原矩阵的行与列互换。"],
@@ -72,9 +76,9 @@ function savedView() {
   try {
     const draft = readDraft(localStorage.getItem(draftKey));
     if (draft) {
-      const { op, active, matrices, calculated } = draft;
-      const outcome = calculated ? evaluate(op, matrices) : { result: null, issue: "" };
-      return { op, active, matrices, animated: false, ...outcome };
+      const { op, active, matrices, calculated, options } = draft;
+      const outcome = calculated ? evaluate(op, matrices, options) : { result: null, issue: "" };
+      return { op, active, matrices, options, animated: false, ...outcome };
     }
   } catch {}
   return initialView;
@@ -86,8 +90,8 @@ function savedHistory() {
   } catch {}
   return [];
 }
-function evaluate(op, matrices) {
-  try { return { result: calculate(op, matrices.A, matrices[operations[op].second]), issue: "" }; }
+function evaluate(op, matrices, options) {
+  try { return { result: calculate(op, matrices.A, matrices[operations[op].second], options), issue: "" }; }
   catch (error) { return { result: null, issue: error.message }; }
 }
 function OpIcon({ op }) {
@@ -95,8 +99,16 @@ function OpIcon({ op }) {
   return <span className="op-icon" aria-hidden="true">{glyph}</span>;
 }
 function OpCatalog({ current, choose, picker = false }) {
+  const [query, setQuery] = useState("");
+  const keyword = query.trim().normalize("NFKC").toLowerCase();
+  const visible = groups.map(({name, items}) => ({
+    name, items: items.filter(op => [operations[op].name, operations[op].formula, op]
+      .some(value => value.normalize("NFKC").toLowerCase().includes(keyword)))
+  })).filter(group => group.items.length);
   return <nav className={picker ? "operation-picker" : undefined} aria-label="运算目录">
-    {groups.map(group => <section className="catalog-group" key={group.name}>
+    {picker && <input className="catalog-search" type="search" aria-label="搜索运算" placeholder="搜索运算" value={query} onChange={e => setQuery(e.target.value)} />}
+    {!visible.length && <p role="status">没有匹配的运算。</p>}
+    {visible.map(group => <section className="catalog-group" key={group.name}>
       <h3>{group.name}</h3>
       <div className="catalog-options">
         {group.items.map(op => <button type="button" key={op} className="op-row"
@@ -164,7 +176,25 @@ function Dimensions({ matrix, locked, change, target }) {
     </Select>
   </div>;
 }
-function MatrixEditor({ panelRef, op, target, matrix, targets, select, edit, replace, text, scan, drag, clear, calc, toast, keypadAvailable }) {
+function OperationOptions({ op, matrix, options, change }) {
+  if (op === "power") return <div className="matrix-options">
+    <label htmlFor="matrixExponent">整数指数 k</label>
+    <Select id="matrixExponent" value={options.exponent} onChange={e => change({ exponent: Number(e.target.value) })}>
+      {rowsOf(2 * POWER_LIMIT + 1, i => <option key={i} value={i - POWER_LIMIT}>{i - POWER_LIMIT}</option>)}
+    </Select>
+  </div>;
+  if (op !== "cofactor") return null;
+  return <div className="matrix-options">
+    <span>余子式位置</span>
+    <Select aria-label="余子式行号" value={options.row} onChange={e => change({ ...options, row: Number(e.target.value) })}>
+      {rowsOf(matrix.length, i => <option key={i} value={i + 1}>{i + 1} 行</option>)}
+    </Select>
+    <Select aria-label="余子式列号" value={options.column} onChange={e => change({ ...options, column: Number(e.target.value) })}>
+      {rowsOf(matrix[0].length, i => <option key={i} value={i + 1}>{i + 1} 列</option>)}
+    </Select>
+  </div>;
+}
+function MatrixEditor({ panelRef, op, target, matrix, targets, select, edit, replace, text, scan, drag, clear, calc, toast, keypadAvailable, options, changeOptions }) {
   const grid = useRef(null), activeInput = useRef(null), keypadButton = useRef(null);
   const [keypadMode, setKeypadMode] = useState(() => {
     try {
@@ -267,6 +297,7 @@ function MatrixEditor({ panelRef, op, target, matrix, targets, select, edit, rep
         </div>
         <Dimensions target={target} matrix={matrix} locked={target === "b"} change={(r,c) => replace(target, resize(matrix,r,c))} />
       </div>
+      <OperationOptions op={op} matrix={matrix} options={options} change={changeOptions} />
       <div className="matrix-stage">
         <table className="matrix-editor" style={{ minWidth: 33 + 51 * matrix[0].length }} aria-label={label(target)} ref={grid}>
           <thead><tr><th className="matrix-corner" scope="col">{target}</th>
@@ -306,11 +337,12 @@ function MatrixDisplay({ matrix }) {
   </div>;
 }
 function Results({ panelRef, result, issue, op, matrix, copy, animated, back }) {
-  const formula = operations[op].formula;
+  const formula = result?.formula || operations[op].formula;
   let explanation = result?.detail;
-  if (result?.kind === "scalar") explanation = op === "det"
-    ? (result.value === "0" ? "行列式为零，矩阵 A 不可逆。" : "行列式非零，矩阵 A 可逆。")
-    : "矩阵 A 有 " + result.value + " 个线性无关的行。";
+  if (op === "det" && result?.kind === "scalar") {
+    explanation = result.value === "0" ? "行列式为零，矩阵 A 不可逆。" : "行列式非零，矩阵 A 可逆。";
+  }
+  if (op === "rank" && result?.kind === "scalar") explanation = "矩阵 A 有 " + result.value + " 个线性无关的行。";
   if (result?.kind === "matrix") explanation = "结果为 " + result.matrix.length + " 行 " + result.matrix[0].length + " 列的矩阵。";
   return <section ref={panelRef} tabIndex={-1} className="el-card panel result-panel" aria-labelledby="resultHeading">
     <header className="panel-head el-card__header"><h2 id="resultHeading">计算结果</h2>
@@ -367,10 +399,10 @@ function App() {
   const [toast, setToast] = useState("");
   const timeout = useRef(null), fileControl = useRef(null), scannerKey = useRef(0);
   const inputPanel = useRef(null), resultPanel = useRef(null);
-  const { op, active, matrices, result, issue, animated } = view;
+  const { op, active, matrices, options, result, issue, animated } = view;
   const operation = operations[op];
   const targets = operation.second ? ["A", operation.second] : ["A"];
-  const importTargets = op === "solve" ? [...targets, augmentedTarget] : targets;
+  const importTargets = operation.second === "b" ? [...targets, augmentedTarget] : targets;
   const close = () => setDialog(null);
   const openCovers = () => setDialog({ name: "covers" });
   function chooseCover(id) {
@@ -385,8 +417,9 @@ function App() {
   }
   function showScan(file) { setDialog({ name: "scan", file, key: ++scannerKey.current }); }
   function pick() { fileControl.current.click(); }
-  function choose(next, source = matrices) {
-    setView({ op: next, matrices: source, active: "A", animated: false, ...evaluate(next, source) });
+  function choose(next, source = matrices, requestedOptions = next === op ? options : undefined) {
+    const nextOptions = operationOptions(next, source.A, requestedOptions);
+    setView({ op: next, matrices: source, options: nextOptions, active: "A", animated: false, ...evaluate(next, source, nextOptions) });
     setPage("work");
     setSteps(true);
     close();
@@ -397,7 +430,7 @@ function App() {
     setView(old => {
       const copy = { ...old.matrices, [target]: clone(data) };
       if (target === "A") copy.b = resize(copy.b, data.length, 1);
-      return { ...old, active: target, matrices: copy, result: null, issue: "" };
+      return { ...old, active: target, matrices: copy, options: operationOptions(old.op, copy.A, old.options), result: null, issue: "" };
     });
   }
   function importMatrix(target, data) {
@@ -418,15 +451,15 @@ function App() {
     catch { notify("浏览器存储不可用，历史仅保留到关闭页面。"); }
   }
   function compute() {
-    const next = evaluate(op, matrices);
+    const next = evaluate(op, matrices, options);
     setView(old => ({ ...old, ...next, animated: true }));
     if (window.matchMedia("(max-width: 740px)").matches) requestAnimationFrame(() => revealPanel(resultPanel));
     if (!next.result) return;
     const B = operation.second ? clone(matrices[operation.second]) : undefined;
-    const A = clone(matrices.A), sig = JSON.stringify([op,A,B]);
+    const A = clone(matrices.A), sig = JSON.stringify(options ? [op,A,B,options] : [op,A,B]);
     const r = next.result;
     const summary = r.kind === "matrix" ? r.matrix.length + " × " + r.matrix[0].length + " 矩阵" : r.value;
-    save([{ op,A,B,sig,at:Date.now(),summary }, ...history.filter(item => item.sig !== sig)].slice(0,30));
+    save([{ op,A,B,options,sig,at:Date.now(),summary }, ...history.filter(item => item.sig !== sig)].slice(0,30));
   }
   async function copyResult() {
     const text = asText(op, result);
@@ -440,13 +473,13 @@ function App() {
       if (second) validateGrid(row.B);
       const data = { ...matrices, A: clone(row.A), b: resize(matrices.b,row.A.length,1) };
       if (second) data[second] = clone(row.B);
-      choose(row.op,data);
+      choose(row.op, data, row.options);
     } catch { notify("这条记录的数据不完整。"); }
   }
   useEffect(() => {
-    try { localStorage.setItem(draftKey, JSON.stringify({ op, active, matrices, calculated: Boolean(result) })); }
+    try { localStorage.setItem(draftKey, JSON.stringify({ op, active, matrices, options, calculated: Boolean(result) })); }
     catch {}
-  }, [op, active, matrices, result]);
+  }, [op, active, matrices, options, result]);
   useEffect(() => {
     function paste(e) {
       const image = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith("image/"))?.getAsFile();
@@ -514,6 +547,7 @@ function App() {
           <MatrixEditor panelRef={inputPanel} op={op} keypadAvailable={!dialog} target={active} matrix={matrices[active]} targets={targets} select={name => setView(old => ({ ...old, active:name }))}
             edit={edit} replace={replace} text={target => setDialog({ name:"text", target })}
             scan={() => showScan()} drag={drag}
+            options={options} changeOptions={next => setView(old => ({ ...old, options: next, result: null, issue: "" }))}
             clear={() => replace(active, matrices[active].map(row => row.map(() => "")))} calc={compute} toast={notify} />
           <Results panelRef={resultPanel} result={result} issue={issue} op={op} matrix={matrices.A} copy={copyResult} animated={animated} back={() => revealPanel(inputPanel)} />
         </div>
@@ -599,7 +633,9 @@ function History({ history, restore, clear, back }) {
     {history.length ? <div className="el-card panel rows-list history-list">
       {history.map((item,i) => <button type="button" key={item.sig || i} className="list-row" onClick={() => restore(item)}>
         <OpIcon op={item.op} /><span><strong>{operations[item.op].name}</strong>
-          <small>{new Date(item.at).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"})} · {item.A.length} × {item.A[0]?.length ?? 0}</small></span>
+          <small>{new Date(item.at).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"})} · {item.A.length} × {item.A[0]?.length ?? 0}
+            {item.op === "power" && item.options && " · k = " + item.options.exponent}
+            {item.op === "cofactor" && item.options && " · (" + item.options.row + ", " + item.options.column + ")"}</small></span>
         <span className="history-value">{item.summary}</span><Icon name="chevRight" />
       </button>)}
     </div> : <div className="el-card panel history-empty"><Icon name="clock" /><h2>这里还没有计算记录</h2>

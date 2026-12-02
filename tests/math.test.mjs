@@ -1,6 +1,47 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {asText, calculate as calc, number, parseText, validateGrid} from "../dist/js/math.js";
+
+test("代数余子式使用指定行列和符号；一阶空子式取 1", () => {
+  const result = calc("cofactor", [["1/2", 2], ["3/4", 4]], undefined, {row: 1, column: 2});
+  assert.equal(result.value, "-3/4");
+  assert.deepEqual(result.steps[0].matrix, [["3/4"]]);
+  assert.match(asText("cofactor", result), /^C₁,₂ = -3\/4/);
+  assert.equal(calc("cofactor", [[0]]).value, "1");
+  assert.throws(() => calc("cofactor", [[1]], undefined, {row: 2, column: 1}), /范围/);
+});
+
+test("伴随矩阵转置余子式，保留奇异矩阵的非零结果", () => {
+  const A = [[1,2],[3,6]];
+  const result = calc("adjugate", A);
+  assert.deepEqual(result.steps[0].matrix, [["6","-3"],["-2","1"]]);
+  assert.deepEqual(result.matrix, [["6","-2"],["-3","1"]]);
+  assert.deepEqual(calc("multiply", A, result.matrix).matrix, [["0","0"],["0","0"]]);
+  assert.deepEqual(calc("adjugate", [[0]]).matrix, [["1"]]);
+  assert.throws(() => calc("adjugate", [[1,2]]), /方阵/);
+});
+
+test("矩阵整数幂处理正幂、零次幂和负幂", () => {
+  const A = [["1/2",1],[0,"1/2"]];
+  const power = exponent => calc("power", A, undefined, {exponent});
+  assert.deepEqual(power(3).matrix, [["1/8","3/4"],["0","1/8"]]);
+  assert.deepEqual(power(0).matrix, [["1","0"],["0","1"]]);
+  assert.deepEqual(power(-2).matrix, [["4","-16"],["0","4"]]);
+  assert.match(asText("power", power(-2)), /^A\^\(-2\) =/);
+  assert.equal(calc("power", [[0]], undefined, {exponent: -1}).value, "负整数幂不存在");
+  assert.throws(() => power(17), /整数/);
+  assert.throws(() => power(0.5), /整数/);
+});
+
+test("克莱姆法则逐列替换并给出精确解，零行列式时不做除法", () => {
+  const A = [[2,1],[1,-1]], b = [["3/2"],["1/2"]];
+  const result = calc("cramer", A, b);
+  assert.deepEqual(result.expressions, ["x₁ = 2/3", "x₂ = 1/6"]);
+  assert.deepEqual(result.steps[1].matrix, [["3/2","1"],["1/2","-1"]]);
+  assert.deepEqual(result.steps[2].matrix, [["2","3/2"],["1","1/2"]]);
+  assert.equal(calc("cramer", [[1,2],[2,4]], [[3],[6]]).value, "克莱姆法则不适用");
+  assert.throws(() => calc("cramer", A, [[1]]), /向量 b/);
+});
 const A=[[2,1,0],[1,3,1],[0,1,2]];
 test("分数、小数和科学计数法保留精确值",()=>{
   assert.deepEqual(number("−.125"),[-1n,8n]);assert.deepEqual(number("1.2e-2"),[3n,250n]);

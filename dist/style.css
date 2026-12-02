@@ -124,7 +124,7 @@ main { min-width: 0; outline: none; }
   --el-card-bg-color: var(--glass-surface); min-width: 0; box-shadow: var(--glass-shadow);
   background-image: linear-gradient(165deg, #ffffff7d, #fff0 25%, #fff0 80%, #e9d8fb43);
 }
-.desktop-sidebar { position: sticky; top: 80px; }
+.desktop-sidebar.panel { position: sticky; top: 80px; max-height: calc(100dvh - 94px); overflow-y: auto; }
 .catalog-head { padding: 13px 14px; border-bottom: 1px solid var(--line); }
 .catalog-head h2 { font-size: 15px; font-weight: 670; }
 .desktop-sidebar nav { padding: 12px 9px 9px; }
@@ -136,6 +136,10 @@ main { min-width: 0; outline: none; }
 .op-row small { font: 11.5px/1.2 var(--mono); color: #647879; white-space: nowrap; }
 .op-row[aria-pressed="true"] small { color: #695886; }
 .operation-picker .catalog-options { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 7px; }
+.catalog-search {
+  width: 100%; min-height: 42px; padding: 7px 11px; margin-bottom: 13px;
+  border: 1px solid var(--el-border-color); border-radius: 10px; background: #fffafde8;
+}
 .operation-picker .catalog-group + .catalog-group { margin-top: 15px; }
 .operation-picker .catalog-group h3 { padding-inline: 1px; }
 .operation-picker .op-row {
@@ -206,6 +210,11 @@ kbd { background: #fafbf9; border: 1px solid #dfe2dc; border-radius: 4px; paddin
 .input-body { flex: 1; }
 .matrix-toolbar, .dimensions, .matrix-targets { display: flex; align-items: center; gap: 5px; }
 .matrix-toolbar { justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.matrix-options {
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 9px;
+  border: 1px solid var(--el-border-color-light); border-radius: 10px; padding: 6px 8px;
+  background: #ffffff65; color: var(--secondary); font-size: 13px;
+}
 .matrix-targets { gap: 4px; flex-wrap: wrap; }
 .matrix-targets .el-button { height: 30px; padding-inline: 11px; font-size: 13px; }
 .dimensions { color: #5b6876; font-size: 13px; }

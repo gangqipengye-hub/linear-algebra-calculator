@@ -1,6 +1,17 @@
-import { LIMIT, operations, parseText, validateGrid } from "../dist/js/math.js";
+import { LIMIT, POWER_LIMIT, operations, parseText, validateGrid } from "../dist/js/math.js";
 
 export const augmentedTarget = "augmented";
+
+export function operationOptions(op, matrix, options) {
+  if (op === "cofactor") {
+    const clamp = (value, max) => Number.isInteger(value) ? Math.min(max, Math.max(1, value)) : 1;
+    return { row: clamp(options?.row, matrix.length), column: clamp(options?.column, matrix[0].length) };
+  }
+  if (op === "power") {
+    const exponent = options?.exponent;
+    return { exponent: Number.isInteger(exponent) && Math.abs(exponent) <= POWER_LIMIT ? exponent : 2 };
+  }
+}
 
 export function editNumberText(value, start, end, key, limit) {
   const deleting = key === "Backspace";
@@ -37,7 +48,8 @@ export function readDraft(raw) {
     if (!isDraftGrid(matrices?.A, LIMIT) || !isDraftGrid(matrices?.B, LIMIT) ||
         !isDraftGrid(matrices?.b, 1) || matrices.A.length !== matrices.b.length) return null;
     const second = operations[op].second;
-    return { op, active: second && second === active ? active : "A", matrices, calculated: calculated === true };
+    const options = operationOptions(op, matrices.A, draft.options);
+    return { op, active: second && second === active ? active : "A", matrices, calculated: calculated === true, ...(options && {options}) };
   } catch {
     return null;
   }
