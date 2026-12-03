@@ -229,6 +229,23 @@ function determinant(matrix) {
   return pivots.length === size ? product : zero;
 }
 
+function fromRationalLabel({ text }) {
+  const [numerator, denominator = "1"] = text.split("/");
+  return [BigInt(numerator), BigInt(denominator)];
+}
+
+export function spectrumAreaAt({ trace, determinant }, progress) {
+  const t = rational(BigInt(progress), 100n);
+  const u = sub(one, t);
+  // det(uI + tA) = u² + ut tr(A) + t² det(A) for a 2 × 2 matrix.
+  const signedArea = add(mul(u, u), add(
+    mul(mul(u, t), fromRationalLabel(trace)),
+    mul(mul(t, t), fromRationalLabel(determinant))
+  ));
+  const orientation = signedArea[0] < 0n ? "reversed" : nz(signedArea) ? "preserved" : "degenerate";
+  return { text: fmt(abs(signedArea)), orientation };
+}
+
 function cofactor(matrix, row, column) {
   const minor = matrix.filter((_, i) => i !== row).map(values => values.filter((_, j) => j !== column));
   const value = determinant(minor);

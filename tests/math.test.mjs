@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {asText, calculate as calc, number, parseText, validateGrid} from "../dist/js/math.js";
+import {asText, calculate as calc, number, parseText, spectrumAreaAt, validateGrid} from "../dist/js/math.js";
 
 const values = entries => entries.map(entry => entry.text);
 
@@ -50,6 +50,20 @@ test("二阶特征分析用特征空间维数区分重根矩阵", () => {
   assert.equal(jordan.roots[0].multiplicity, 2);
   assert.deepEqual(jordan.roots[0].vectors.map(values), [["1", "0"]]);
   assert.equal(jordan.diagonalization, null);
+});
+
+test("图解按当前进度精确计算面积倍率和方向", () => {
+  const stretch = calc("eigen2", [[2, 1], [0, 1]]);
+  assert.deepEqual(spectrumAreaAt(stretch, 0), {text: "1", orientation: "preserved"});
+  assert.deepEqual(spectrumAreaAt(stretch, 25), {text: "5/4", orientation: "preserved"});
+  assert.deepEqual(spectrumAreaAt(stretch, 100), {text: "2", orientation: "preserved"});
+
+  const reflection = calc("eigen2", [[-1, 0], [0, 1]]);
+  assert.deepEqual(spectrumAreaAt(reflection, 50), {text: "0", orientation: "degenerate"});
+  assert.deepEqual(spectrumAreaAt(reflection, 75), {text: "1/2", orientation: "reversed"});
+
+  const large = calc("eigen2", [["1e50", 0], [0, 2]]);
+  assert.equal(spectrumAreaAt(large, 100).text, String(2n * 10n ** 50n));
 });
 
 test("代数余子式使用指定行列和符号；一阶空子式取 1", () => {
