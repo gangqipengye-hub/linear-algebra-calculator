@@ -204,3 +204,25 @@ test("粘贴的分数矩阵保留基础解系、原主元列与秩零度关系",
     assert.deepEqual(calc("multiply", A, vector.map(value => [value])).matrix, [["0"], ["0"], ["0"]]);
   }
 });
+
+
+test("分数消元快速路径与逐个余子式展开一致（含换行、奇异与八阶边界）", () => {
+  const samples = [
+    [["0","2/3","1/2"],["3/5","1","-2/7"],["1/4","-1/3","2"]],
+    [["1/3","2/5","4/7"],["1/3","2/5","4/7"],["0","1","2"]],
+    Array.from({length:8}, (_,i) => Array.from({length:8}, (_,j) => i===j ? "2/3" : j===i+1 ? "1/5" : "0"))
+  ];
+  for (const A of samples) {
+    const adj = calc("adjugate", A);
+    const d = calc("det", A).value;
+    assert.deepEqual(calc("multiply", A, adj.matrix).matrix,
+      A.map((row,i) => row.map((_,j) => i===j ? d : "0")));
+    assert.deepEqual(calc("multiply", adj.matrix, A).matrix,
+      A.map((row,i) => row.map((_,j) => i===j ? d : "0")));
+    if (d !== "0") {
+      const b = A.map((_,i) => [String(i+1)]);
+      assert.deepEqual(calc("cramer", A, b).expressions, calc("solve", A, b).expressions);
+    }
+  }
+  assert.deepEqual(calc("adjugate", [[0]]).matrix, [["1"]]);
+});
