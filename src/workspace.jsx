@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { GlassSurface, Scalar } from "app-effects";
@@ -200,6 +200,7 @@ function OperationOptions({ op, matrix, options, change }) {
 }
 function MatrixEditor({ panelRef, op, target, matrix, targets, select, edit, replace, text, scan, drag, clear, calc, toast, keypadAvailable, options, changeOptions }) {
   const grid = useRef(null), activeInput = useRef(null), keypadButton = useRef(null);
+  const pendingCaret = useRef(null);
   const [keypadMode, setKeypadMode] = useState(() => {
     try {
       const mode = localStorage.getItem(keypadModeKey);
@@ -211,6 +212,13 @@ function MatrixEditor({ panelRef, op, target, matrix, targets, select, edit, rep
   const columns = matrix[0].length;
   const cell = keypadAvailable && keypadCell && matrix[keypadCell.row]?.[keypadCell.column] !== undefined ? keypadCell : null;
   useEffect(() => { setKeypadCell(null); }, [op, target, keypadAvailable]);
+  useLayoutEffect(() => {
+    const pending = pendingCaret.current;
+    if (pending) {
+      pendingCaret.current = null;
+      pending.input.setSelectionRange(pending.caret, pending.caret);
+    }
+  }, [matrix]);
 
   function rememberKeypadMode(enabled) {
     setKeypadMode(enabled);
@@ -244,8 +252,12 @@ function MatrixEditor({ panelRef, op, target, matrix, targets, select, edit, rep
   function pressKey(key) {
     const input = activeInput.current;
     const { value, caret } = editNumberText(input.value, input.selectionStart, input.selectionEnd, key, input.maxLength);
-    flushSync(() => edit(cell.row, cell.column, value));
-    input.setSelectionRange(caret, caret);
+    if (value === input.value) {
+      input.setSelectionRange(caret, caret);
+      return;
+    }
+    pendingCaret.current = { input, caret };
+    edit(cell.row, cell.column, value);
   }
   function clearCell() {
     edit(cell.row, cell.column, "");
@@ -373,6 +385,13 @@ function Results({ panelRef, result, issue, op, matrix, copy, animated, back }) 
     </div>
   </section>;
 }
+function StepMatrix({ matrix }) {
+  const [open, setOpen] = useState(false);
+  return <details onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary>查看矩阵</summary>
+    {open && <MatrixDisplay matrix={matrix} />}
+  </details>;
+}
 function Steps({ steps, expanded, toggle }) {
   if (!steps?.length) return null;
   return <section className="el-card panel steps-panel">
@@ -382,7 +401,7 @@ function Steps({ steps, expanded, toggle }) {
     </button>
     <ol id="stepList" hidden={!expanded}>{steps.map((step, i) => <li key={i}>
       <div><strong>{step.title}</strong><p>{step.body}</p></div>
-      {step.matrix && <details><summary>查看矩阵</summary><MatrixDisplay matrix={step.matrix} /></details>}
+      {step.matrix && <StepMatrix matrix={step.matrix} />}
     </li>)}</ol>
   </section>;
 }

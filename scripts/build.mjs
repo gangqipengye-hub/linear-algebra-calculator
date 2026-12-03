@@ -13,8 +13,11 @@ await copyFile(new URL("../node_modules/katex/LICENSE", import.meta.url), new UR
 
 await build({
   absWorkingDir: project,
-  entryPoints: ["src/workspace.jsx"],
-  outfile: "dist/js/workspace.js",
+  entryPoints: {
+    workspace: "src/workspace.jsx",
+    "spectrum-math": "src/spectrum-math.mjs"
+  },
+  outdir: "dist/js",
   bundle: true,
   format: "esm",
   jsx: "automatic",

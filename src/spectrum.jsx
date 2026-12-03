@@ -1,7 +1,6 @@
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import katex from "katex";
-import "katex/dist/katex.min.css";
+import { asText } from "../dist/js/math.js";
 import { Button, Icon } from "./ui.jsx";
 
 const matrixTex = rows => "\\begin{pmatrix}" + rows.map(row => row.map(entry => entry.tex).join("&")).join("\\\\") + "\\end{pmatrix}";
@@ -14,9 +13,36 @@ function subscribeToMobile(onChange) {
   return () => mobileQuery.removeEventListener("change", onChange);
 }
 const isMobile = () => mobileQuery.matches;
+const FormulaRenderer = createContext(null);
+let mathRequest, loadedMath;
+
+function loadMath() {
+  if (!mathRequest) {
+    const stylesheet = document.createElement("link");
+    stylesheet.rel = "stylesheet";
+    stylesheet.href = new URL("./spectrum-math.css", import.meta.url).href;
+    const ready = new Promise((resolve, reject) => {
+      stylesheet.onload = resolve;
+      stylesheet.onerror = reject;
+    });
+    document.head.append(stylesheet);
+    // Resolve against the built workbench so the same files load in Android's asset WebView.
+    const script = new URL("./spectrum-math.js", import.meta.url).href;
+    mathRequest = Promise.all([import(script), ready]).then(([renderer]) => {
+      loadedMath = renderer;
+      return renderer;
+    }).catch(error => {
+      stylesheet.remove();
+      mathRequest = undefined;
+      throw error;
+    });
+  }
+  return mathRequest;
+}
 
 function Formula({ tex }) {
-  const html = useMemo(() => katex.renderToString(tex, { throwOnError: false, trust: false }), [tex]);
+  const { renderToString } = useContext(FormulaRenderer);
+  const html = useMemo(() => renderToString(tex, { throwOnError: false, trust: false }), [renderToString, tex]);
   return <div className="spectrum-formula" dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
@@ -122,8 +148,17 @@ function SpectrumDiagram({ data, progress, setProgress }) {
 export function SpectrumPanel({ panelRef, data, copy, back }) {
   const [tab, setTab] = useState(0);
   const [progress, setProgress] = useState(100);
+  const [renderer, setRenderer] = useState(loadedMath);
   const mobile = useSyncExternalStore(subscribeToMobile, isMobile);
   const [id] = names[tab];
+  useEffect(() => {
+    let active = true;
+    loadMath().then(
+      math => { if (active) setRenderer(math); },
+      () => { if (active) setRenderer(null); }
+    );
+    return () => { active = false; };
+  }, []);
   function select(index) {
     setTab(index);
     if (mobile) panelRef.current.scrollIntoView({block:"start"});
@@ -146,8 +181,12 @@ export function SpectrumPanel({ panelRef, data, copy, back }) {
     </header>
     {mobile ? createPortal(tabs, document.body) : tabs}
     <div className="spectrum-view" id="spectrum-view" role="tabpanel" tabIndex={0} aria-labelledby={"spectrum-tab-" + id} key={id}>
-      {tab === 0 ? <SpectrumResult data={data} /> : tab === 1 ? <SpectrumSteps data={data} />
-        : <SpectrumDiagram data={data} progress={progress} setProgress={setProgress} />}
+      {renderer ? <FormulaRenderer.Provider value={renderer}>
+        {tab === 0 ? <SpectrumResult data={data} /> : tab === 1 ? <SpectrumSteps data={data} />
+          : <SpectrumDiagram data={data} progress={progress} setProgress={setProgress} />}
+      </FormulaRenderer.Provider> : renderer === null
+        ? <><p role="status">公式资源加载失败，以下为文本结果。</p><pre className="spectrum-formula">{asText("eigen2", data)}</pre></>
+        : <p role="status">正在加载数学公式…</p>}
     </div>
   </section>;
 }
