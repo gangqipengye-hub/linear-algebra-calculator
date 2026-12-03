@@ -223,10 +223,40 @@ function spectrum2(A) {
   };
 }
 
+function gcd(a,b) { a=a<0n?-a:a; b=b<0n?-b:b; while(b) [a,b]=[b,a%b]; return a; }
+
 function determinant(matrix) {
   const size = matrix.length;
-  const { pivots, product } = eliminate(matrix, size, false, false);
-  return pivots.length === size ? product : zero;
+  if (!size) return one;
+  // Clear denominators per row, then use fraction-free Bareiss elimination.
+  // Keep the exact scale separately; the intermediate divisions are exact.
+  let scale = 1n;
+  const m = matrix.map(row => {
+    let denominator = 1n;
+    for (const [, d] of row) denominator = denominator / gcd(denominator, d) * d;
+    scale *= denominator;
+    return row.map(([n, d]) => n * (denominator / d));
+  });
+  let sign = 1n, previous = 1n;
+  for (let k = 0; k < size - 1; k++) {
+    let pivotRow = k;
+    while (pivotRow < size && m[pivotRow][k] === 0n) pivotRow++;
+    if (pivotRow === size) return zero;
+    if (pivotRow !== k) {
+      [m[k], m[pivotRow]] = [m[pivotRow], m[k]];
+      sign = -sign;
+    }
+    const pivot = m[k][k];
+    for (let i = k + 1; i < size; i++) {
+      const entry = m[i][k];
+      for (let j = k + 1; j < size; j++) {
+        m[i][j] = (pivot * m[i][j] - entry * m[k][j]) / previous;
+      }
+      m[i][k] = 0n;
+    }
+    previous = pivot;
+  }
+  return rational(sign * m[size - 1][size - 1], scale);
 }
 
 function cofactor(matrix, row, column) {
