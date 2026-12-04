@@ -95,8 +95,11 @@ function savedHistory() {
   return [];
 }
 function evaluate(op, matrices, options) {
-  try { return { result: calculate(op, matrices.A, matrices[operations[op].second], options), issue: "" }; }
-  catch (error) { return { result: null, issue: error.message }; }
+  try { return { result: calculate(op, matrices.A, matrices[operations[op].second], options), issue: "", issueCell: null }; }
+  catch (error) {
+    const target = { "矩阵 A": "A", "矩阵 B": "B", "向量 b": "b" }[error.matrix];
+    return { result: null, issue: error.message, issueCell: target && error.cell ? { target, ...error.cell } : null };
+  }
 }
 function OpIcon({ op }) {
   const [glyph] = meta[op];
@@ -198,7 +201,7 @@ function OperationOptions({ op, matrix, options, change }) {
     </Select>
   </div>;
 }
-function MatrixEditor({ panelRef, op, target, matrix, targets, select, edit, replace, text, scan, drag, clear, calc, toast, keypadAvailable, options, changeOptions }) {
+function MatrixEditor({ panelRef, op, target, matrix, targets, select, edit, replace, text, scan, drag, clear, calc, toast, keypadAvailable, options, changeOptions, issue, issueCell }) {
   const grid = useRef(null), activeInput = useRef(null), keypadButton = useRef(null);
   const pendingCaret = useRef(null);
   const [keypadMode, setKeypadMode] = useState(() => {
@@ -322,6 +325,8 @@ function MatrixEditor({ panelRef, op, target, matrix, targets, select, edit, rep
           <tbody>{matrix.map((row, i) => <tr key={i}><th scope="row">{i+1}</th>
             {row.map((value, j) => <td key={j}><input type="text" value={value} data-row={i} data-column={j}
               aria-label={label(target) + " 第 " + (i+1) + " 行第 " + (j+1) + " 列"}
+              aria-invalid={issueCell?.target === target && issueCell.row === i && issueCell.column === j || undefined}
+              aria-describedby={issueCell?.target === target && issueCell.row === i && issueCell.column === j ? "matrixInputError" : undefined}
               autoComplete="off" spellCheck={false} inputMode={keypadMode ? "none" : "text"} maxLength={40}
               data-keypad-active={cell?.row === i && cell.column === j ? "true" : undefined} onChange={e => edit(i,j,e.target.value)}
               onFocus={e => {
@@ -333,6 +338,7 @@ function MatrixEditor({ panelRef, op, target, matrix, targets, select, edit, rep
           </tr>)}</tbody>
         </table>
       </div>
+      {issueCell?.target === target && <p className="matrix-input-error" id="matrixInputError" role="alert"><Icon name="info" />{issue}</p>}
       <div className="matrix-assist">
         <p className="matrix-hint">{drag ? "松开图片即可识别" : "分数可写成 1/3。"}</p>
         <Button ref={keypadButton} kind="text" symbol="keyboard" aria-expanded={Boolean(cell)} aria-controls={cell ? "matrixKeypad" : undefined}
@@ -352,7 +358,7 @@ function MatrixDisplay({ matrix }) {
     {matrix.map((row, i) => row.map((value, j) => <span key={i + "," + j}>{value}</span>))}
   </div>;
 }
-function Results({ panelRef, result, issue, op, matrix, copy, animated, back }) {
+function Results({ panelRef, result, issue, op, matrix, copy, animated, back, reuse }) {
   const formula = result?.formula || operations[op].formula;
   let explanation = result?.detail;
   if (op === "det" && result?.kind === "scalar") {
@@ -381,6 +387,9 @@ function Results({ panelRef, result, issue, op, matrix, copy, animated, back }) 
         </div>
         <dl className="result-facts"><div><dt>输入维度</dt><dd className="mono">{matrix.length} × {matrix[0].length}</dd></div>
           <div><dt>结果说明</dt><dd>{explanation}</dd></div></dl>
+        {result.kind === "matrix" && <div className="result-reuse"><span>继续运算</span>
+          <Button kind="soft" onClick={reuse}>结果填入矩阵 A</Button>
+        </div>}
       </>}
     </div>
   </section>;
@@ -411,6 +420,13 @@ function revealPanel(panel) {
   element.focus({ preventScroll: true });
   element.scrollIntoView({ block: "start" });
 }
+function revealInvalidCell(panel, { row, column }) {
+  requestAnimationFrame(() => {
+    const input = panel.current?.querySelector(`[data-row="${row}"][data-column="${column}"]`);
+    input?.blur();
+    input?.focus();
+  });
+}
 function App() {
   const [view, setView] = useState(savedView);
   const [page, setPage] = useState("work");
@@ -422,7 +438,7 @@ function App() {
   const [toast, setToast] = useState("");
   const timeout = useRef(null), fileControl = useRef(null), scannerKey = useRef(0);
   const inputPanel = useRef(null), resultPanel = useRef(null);
-  const { op, active, matrices, options, result, issue, animated } = view;
+  const { op, active, matrices, options, result, issue, issueCell, animated } = view;
   const operation = operations[op];
   const targets = operation.second ? ["A", operation.second] : ["A"];
   const importTargets = operation.second === "b" ? [...targets, augmentedTarget] : targets;
@@ -442,10 +458,12 @@ function App() {
   function pick() { fileControl.current.click(); }
   function choose(next, source = matrices, requestedOptions = next === op ? options : undefined) {
     const nextOptions = operationOptions(next, source.A, requestedOptions);
-    setView({ op: next, matrices: source, options: nextOptions, active: "A", animated: false, ...evaluate(next, source, nextOptions) });
+    const outcome = evaluate(next, source, nextOptions);
+    setView({ op: next, matrices: source, options: nextOptions, active: outcome.issueCell?.target || "A", animated: false, ...outcome });
     setPage("work");
     setSteps(true);
     close();
+    if (outcome.issueCell) revealInvalidCell(inputPanel, outcome.issueCell);
   }
   function replace(target, data) {
     if (target === "b" && (data.length !== matrices.A.length || data[0].length !== 1))
@@ -453,19 +471,19 @@ function App() {
     setView(old => {
       const copy = { ...old.matrices, [target]: clone(data) };
       if (target === "A") copy.b = resize(copy.b, data.length, 1);
-      return { ...old, active: target, matrices: copy, options: operationOptions(old.op, copy.A, old.options), result: null, issue: "" };
+      return { ...old, active: target, matrices: copy, options: operationOptions(old.op, copy.A, old.options), result: null, issue: "", issueCell: null };
     });
   }
   function importMatrix(target, data) {
     if (target !== augmentedTarget) { replace(target, data); return; }
     const system = splitAugmented(data);
-    setView(old => ({ ...old, active: "A", matrices: { ...old.matrices, ...system }, result: null, issue: "" }));
+    setView(old => ({ ...old, active: "A", matrices: { ...old.matrices, ...system }, result: null, issue: "", issueCell: null }));
   }
   function edit(i,j,value) {
     setView(old => {
       const target = old.active;
       const data = old.matrices[target].map((row, ri) => ri === i ? row.map((n, ci) => ci === j ? value : n) : row);
-      return { ...old, matrices: { ...old.matrices, [target]: data }, result: null, issue: "" };
+      return { ...old, matrices: { ...old.matrices, [target]: data }, result: null, issue: "", issueCell: null };
     });
   }
   function save(next) {
@@ -475,8 +493,10 @@ function App() {
   }
   function compute() {
     const next = evaluate(op, matrices, options);
-    setView(old => ({ ...old, ...next, animated: true }));
-    if (window.matchMedia("(max-width: 740px)").matches) requestAnimationFrame(() => revealPanel(resultPanel));
+    setView(old => ({ ...old, ...next, active: next.issueCell?.target || old.active, animated: true }));
+    if (next.issueCell) {
+      revealInvalidCell(inputPanel, next.issueCell);
+    } else if (window.matchMedia("(max-width: 740px)").matches) requestAnimationFrame(() => revealPanel(resultPanel));
     if (!next.result) return;
     const B = operation.second ? clone(matrices[operation.second]) : undefined;
     const A = clone(matrices.A), sig = JSON.stringify(options ? [op,A,B,options] : [op,A,B]);
@@ -488,6 +508,14 @@ function App() {
     const text = asText(op, result);
     try { await navigator.clipboard.writeText(text); notify("已复制计算结果"); }
     catch { setDialog({ name:"copy", text }); }
+  }
+  function reuseResult() {
+    if (result?.kind !== "matrix") return;
+    try { validateGrid(result.matrix); }
+    catch { notify("结果中的数值超出每格输入范围，请复制结果保存。"); return; }
+    replace("A", result.matrix);
+    requestAnimationFrame(() => revealPanel(inputPanel));
+    notify("结果已填入矩阵 A，可继续选择运算。");
   }
   function restore(row) {
     try {
@@ -503,6 +531,16 @@ function App() {
     try { localStorage.setItem(draftKey, JSON.stringify({ op, active, matrices, options, calculated: Boolean(result) })); }
     catch {}
   }, [op, active, matrices, options, result]);
+  useLayoutEffect(() => { window.scrollTo(0, 0); }, [page]);
+  useEffect(() => {
+    const back = event => {
+      if (page !== "history") return;
+      event.preventDefault();
+      setPage("work");
+    };
+    window.addEventListener("kotomino:back", back);
+    return () => window.removeEventListener("kotomino:back", back);
+  }, [page]);
   useEffect(() => {
     function paste(e) {
       const image = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith("image/"))?.getAsFile();
@@ -570,11 +608,12 @@ function App() {
           <MatrixEditor panelRef={inputPanel} op={op} keypadAvailable={!dialog} target={active} matrix={matrices[active]} targets={targets} select={name => setView(old => ({ ...old, active:name }))}
             edit={edit} replace={replace} text={target => setDialog({ name:"text", target })}
             scan={() => showScan()} drag={drag}
-            options={options} changeOptions={next => setView(old => ({ ...old, options: next, result: null, issue: "" }))}
+            issue={issue} issueCell={issueCell}
+            options={options} changeOptions={next => setView(old => ({ ...old, options: next, result: null, issue: "", issueCell: null }))}
             clear={() => replace(active, matrices[active].map(row => row.map(() => "")))} calc={compute} toast={notify} />
           {result?.kind === "spectrum"
             ? <SpectrumPanel panelRef={resultPanel} data={result} copy={copyResult} back={() => revealPanel(inputPanel)} />
-            : <Results panelRef={resultPanel} result={result} issue={issue} op={op} matrix={matrices.A} copy={copyResult} animated={animated} back={() => revealPanel(inputPanel)} />}
+            : <Results panelRef={resultPanel} result={result} issue={issue} op={op} matrix={matrices.A} copy={copyResult} animated={animated} back={() => revealPanel(inputPanel)} reuse={reuseResult} />}
         </div>
         <Steps steps={result?.steps} expanded={steps} toggle={() => setSteps(!steps)} />
       </> : <History history={history} restore={restore} clear={() => setDialog({ name:"clear-history" })} back={() => setPage("work")} />}
