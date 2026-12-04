@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {asText, calculate as calc, number, parseText, validateGrid} from "../dist/js/math.js";
+import {asText, calculate as calc, number, parseText, spectrumAreaAt, validateGrid} from "../dist/js/math.js";
 
 const values = entries => entries.map(entry => entry.text);
 
@@ -50,6 +50,20 @@ test("二阶特征分析用特征空间维数区分重根矩阵", () => {
   assert.equal(jordan.roots[0].multiplicity, 2);
   assert.deepEqual(jordan.roots[0].vectors.map(values), [["1", "0"]]);
   assert.equal(jordan.diagonalization, null);
+});
+
+test("图解按当前进度精确计算面积倍率和方向", () => {
+  const stretch = calc("eigen2", [[2, 1], [0, 1]]);
+  assert.deepEqual(spectrumAreaAt(stretch, 0), {text: "1", orientation: "preserved"});
+  assert.deepEqual(spectrumAreaAt(stretch, 25), {text: "5/4", orientation: "preserved"});
+  assert.deepEqual(spectrumAreaAt(stretch, 100), {text: "2", orientation: "preserved"});
+
+  const reflection = calc("eigen2", [[-1, 0], [0, 1]]);
+  assert.deepEqual(spectrumAreaAt(reflection, 50), {text: "0", orientation: "degenerate"});
+  assert.deepEqual(spectrumAreaAt(reflection, 75), {text: "1/2", orientation: "reversed"});
+
+  const large = calc("eigen2", [["1e50", 0], [0, 2]]);
+  assert.equal(spectrumAreaAt(large, 100).text, String(2n * 10n ** 50n));
 });
 
 test("代数余子式使用指定行列和符号；一阶空子式取 1", () => {
@@ -106,6 +120,23 @@ test("换行、电子表格和嵌套矩阵文本",()=>{
 test("按位置报告空格、零分母和过大矩阵",()=>{
   assert.throws(()=>validateGrid([[""]]),/第 1 行第 1 列/);assert.throws(()=>number("1/0"),/分母/);
   assert.throws(()=>number("1e100000"));assert.throws(()=>validateGrid([Array(9).fill("0")]),/8/);
+});
+test("数值输入错误保留原提示并附带矩阵与零基坐标", () => {
+  const invalid = [[1, 2], [3, "1/0"]];
+  for (const [label, matrix] of [["矩阵 A ", "矩阵 A"], ["矩阵 B ", "矩阵 B"], ["向量 b ", "向量 b"]]) {
+    assert.throws(() => validateGrid(invalid, label), error => {
+      assert.equal(error.message, label + "第 2 行第 2 列有误。分母必须为非零数。");
+      assert.equal(error.matrix, matrix);
+      assert.deepEqual(error.cell, {row: 1, column: 1});
+      return true;
+    });
+  }
+  assert.throws(() => calc("add", [[1]], [[""]]), error => {
+    assert.equal(error.matrix, "矩阵 B");
+    assert.deepEqual(error.cell, {row: 0, column: 0});
+    assert.match(error.message, /每格需要 1 至 40 个字符/);
+    return true;
+  });
 });
 test("行列式含换行符号、奇异、小数与一阶",()=>{
   assert.equal(calc("det",A).value,"8");assert.equal(calc("det",[[0,2],[3,4]]).value,"-6");
@@ -203,4 +234,43 @@ test("粘贴的分数矩阵保留基础解系、原主元列与秩零度关系",
   for (const vector of kernel.vectors) {
     assert.deepEqual(calc("multiply", A, vector.map(value => [value])).matrix, [["0"], ["0"], ["0"]]);
   }
+});
+
+
+test("分数消元快速路径满足伴随矩阵恒等式（含换行、奇异与八阶边界）", () => {
+  const samples = [
+    [["0","2/3","1/2"],["3/5","1","-2/7"],["1/4","-1/3","2"]],
+    [["1/3","2/5","4/7"],["1/3","2/5","4/7"],["0","1","2"]],
+    Array.from({length:8}, (_,i) => Array.from({length:8}, (_,j) => i===j ? "2/3" : j===i+1 ? "1/5" : "0"))
+  ];
+  for (const A of samples) {
+    const adj = calc("adjugate", A);
+    const d = calc("det", A).value;
+    assert.deepEqual(calc("multiply", A, adj.matrix).matrix,
+      A.map((row,i) => row.map((_,j) => i===j ? d : "0")));
+    assert.deepEqual(calc("multiply", adj.matrix, A).matrix,
+      A.map((row,i) => row.map((_,j) => i===j ? d : "0")));
+    if (d !== "0") {
+      const b = A.map((_,i) => [String(i+1)]);
+      assert.deepEqual(calc("cramer", A, b).expressions, calc("solve", A, b).expressions);
+    }
+  }
+  assert.deepEqual(calc("adjugate", [[0]]).matrix, [["1"]]);
+});
+
+test("余子式精确处理多次换行及奇异分数矩阵的非零伴随矩阵", () => {
+  const swaps = [[0,2,1,1],[0,0,3,2],[4,1,2,3],[4,3,3,4]];
+  // The 3 × 3 minor needs two pivot-row swaps; its sole nonzero
+  // permutation product is 2 × 3 × 4 with positive sign.
+  assert.equal(calc("cofactor", swaps, undefined, {row: 4, column: 4}).value, "24");
+
+  const singular = [[0,"1/2","1/3"],[0,"3/2",1],["2/5","1/7","1/11"]];
+  assert.equal(calc("det", singular).value, "0");
+  // A × adj(A) = 0 alone cannot distinguish the correct nonzero adjugate
+  // from an all-zero result for this rank-two matrix.
+  assert.deepEqual(calc("adjugate", singular).matrix, [
+    ["-1/154","1/462","0"],
+    ["2/5","-2/15","0"],
+    ["-3/5","1/5","0"]
+  ]);
 });

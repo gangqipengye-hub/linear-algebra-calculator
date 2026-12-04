@@ -150,6 +150,7 @@ public final class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (webView == null || isFinishing() || isDestroyed()) return;
         webView.evaluateJavascript("""
                 (() => {
                     const dialog = document.querySelector('dialog[open]');
@@ -158,11 +159,15 @@ public final class MainActivity extends Activity {
                         return true;
                     }
                     const closeKeypad = document.querySelector('[data-close-keypad]');
-                    if (closeKeypad) closeKeypad.click();
-                    return Boolean(closeKeypad);
+                    if (closeKeypad) {
+                        closeKeypad.click();
+                        return true;
+                    }
+                    // React pages do not create WebView history entries.
+                    return !window.dispatchEvent(new Event('kotomino:back', { cancelable: true }));
                 })()
                 """, handled -> {
-            if (!isFinishing() && !"true".equals(handled)) finish();
+            if (!isFinishing() && !isDestroyed() && !"true".equals(handled)) finish();
         });
     }
 

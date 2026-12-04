@@ -49,7 +49,12 @@ export function validateGrid(m, label="矩阵", maxColumns=LIMIT) {
     if (!Array.isArray(row) || row.length !== m[0].length) throw Error("第 " + (i+1) + " 行的列数与第一行不同，请补齐或删除多余的值。");
     return row.map((s,j) => {
       try {return number(s);}
-      catch(e){throw Error(label + "第 " + (i+1) + " 行第 " + (j+1) + " 列有误。" + e.message);}
+      catch(e){
+        const error = Error(label + "第 " + (i+1) + " 行第 " + (j+1) + " 列有误。" + e.message);
+        error.cell = { row: i, column: j };
+        error.matrix = label.trim();
+        throw error;
+      }
     });
   });
 }
@@ -223,10 +228,57 @@ function spectrum2(A) {
   };
 }
 
+function gcd(a,b) { a=a<0n?-a:a; b=b<0n?-b:b; while(b) [a,b]=[b,a%b]; return a; }
+
 function determinant(matrix) {
   const size = matrix.length;
-  const { pivots, product } = eliminate(matrix, size, false, false);
-  return pivots.length === size ? product : zero;
+  if (!size) return one;
+  // Clear denominators per row, then use fraction-free Bareiss elimination.
+  // Keep the exact scale separately; the intermediate divisions are exact.
+  let scale = 1n;
+  const m = matrix.map(row => {
+    let denominator = 1n;
+    for (const [, d] of row) denominator = denominator / gcd(denominator, d) * d;
+    scale *= denominator;
+    return row.map(([n, d]) => n * (denominator / d));
+  });
+  let sign = 1n, previous = 1n;
+  for (let k = 0; k < size - 1; k++) {
+    let pivotRow = k;
+    while (pivotRow < size && m[pivotRow][k] === 0n) pivotRow++;
+    if (pivotRow === size) return zero;
+    if (pivotRow !== k) {
+      [m[k], m[pivotRow]] = [m[pivotRow], m[k]];
+      sign = -sign;
+    }
+    const pivot = m[k][k];
+    for (let i = k + 1; i < size; i++) {
+      const entry = m[i][k];
+      for (let j = k + 1; j < size; j++) {
+        m[i][j] = (pivot * m[i][j] - entry * m[k][j]) / previous;
+      }
+      m[i][k] = 0n;
+    }
+    previous = pivot;
+  }
+  return rational(sign * m[size - 1][size - 1], scale);
+}
+
+function fromRationalLabel({ text }) {
+  const [numerator, denominator = "1"] = text.split("/");
+  return [BigInt(numerator), BigInt(denominator)];
+}
+
+export function spectrumAreaAt({ trace, determinant }, progress) {
+  const t = rational(BigInt(progress), 100n);
+  const u = sub(one, t);
+  // det(uI + tA) = u² + ut tr(A) + t² det(A) for a 2 × 2 matrix.
+  const signedArea = add(mul(u, u), add(
+    mul(mul(u, t), fromRationalLabel(trace)),
+    mul(mul(t, t), fromRationalLabel(determinant))
+  ));
+  const orientation = signedArea[0] < 0n ? "reversed" : nz(signedArea) ? "preserved" : "degenerate";
+  return { text: fmt(abs(signedArea)), orientation };
 }
 
 function cofactor(matrix, row, column) {
