@@ -1,0 +1,3025 @@
+kotomino线性代数计算器 V1.0.6                                                        第 1 页
+--------------------------------------------------------------------------------------------
+<!-- ===== 文件：dist/index.html ===== -->
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f7f5f7">
+  <meta name="description" content="支持本机截图识别、精确分数运算和线性方程组求解的线性代数
+\ 计算器。">
+  <title>kotomino线性代数计算器</title>
+  <link rel="icon" href="./mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./js/workspace.css">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div id="root"></div>
+  <noscript>请启用 JavaScript 以使用 kotomino线性代数计算器。</noscript>
+  <script type="module" src="./js/workspace.js"></script>
+</body>
+</html>
+/* ===== 文件：dist/js/math.js ===== */
+export const LIMIT = 8;
+const zero = [0n, 1n], one = [1n, 1n];
+const fullWidth = s => s.normalize("NFKC").replace(/[−–﹣]/g, "-").replace(/⁄/g, "/");
+
+function rational(n, d = 1n) {
+  if (!d) throw Error("分母必须为非零数。");
+  if (!n) return zero;
+  if (d < 0n) { n = -n; d = -d; }
+  let a = n < 0n ? -n : n, b = d;
+  while (b) [a, b] = [b, a % b];
+  return [n / a, d / a];
+}
+const add = (a,b) => rational(a[0]*b[1] + b[0]*a[1], a[1]*b[1]);
+const sub = (a,b) => rational(a[0]*b[1] - b[0]*a[1], a[1]*b[1]);
+const mul = (a,b) => rational(a[0]*b[0], a[1]*b[1]);
+const div = (a,b) => rational(a[0]*b[1], a[1]*b[0]);
+const neg = a => [-a[0], a[1]];
+const nz = a => a[0] !== 0n;
+const fmt = a => a[1] === 1n ? String(a[0]) : a[0] + "/" + a[1];
+const formatted = m => m.map(row => row.map(fmt));
+const col = (m,j) => m.map(row => row[j]);
+const ident = n => Array.from({length:n}, (_,i) => Array.from({length:n}, (_,j) => i === j ?
+\  one : zero));
+const subscript = n => String(n).replace(/\d/g, d => "₀₁₂₃₄₅₆₇₈₉"[Number(d)]);
+const R = i => "R" + subscript(i+1);
+const X = i => "x" + subscript(i+1);
+
+function decimal(input) {
+  const m = input.match(/^([+-]?)(\d+(?:\.\d*)?|\.\d+)(?:[eE]([+-]?\d+))?$/);kotomino线性代数计算器 V1.0.6                                                        第 2 页
+--------------------------------------------------------------------------------------------
+  if (!m) throw Error("请输入整数、小数、分数或科学计数法。");
+  const exp = Number(m[3] || 0);
+  if (Math.abs(exp) > 50) throw Error("科学计数法的指数范围为 −50 至 50。");
+  const digits = m[2].replace(".", "");
+  const scale = (m[2].split(".")[1] || "").length - exp;
+  const n = (m[1] === "-" ? -1n : 1n) * BigInt(digits);
+  return scale >= 0 ? rational(n, 10n ** BigInt(scale)) : rational(n * 10n ** BigInt(-scale)
+\ );
+}
+export function number(s) {
+  const token = fullWidth(String(s)).trim();
+  if (!token || token.length > 40) throw Error("每格需要 1 至 40 个字符。");
+  const pieces = token.split("/");
+  if (pieces.length === 1) return decimal(token);
+  if (pieces.length !== 2) throw Error("请用 a/b 输入分数。");
+  return div(decimal(pieces[0]), decimal(pieces[1]));
+}
+export function validateGrid(m, label="矩阵", maxColumns=LIMIT) {
+  if (!Array.isArray(m) || m.length < 1 || m.length > LIMIT || !Array.isArray(m[0]) || !m[0]
+\ .length || m[0].length > maxColumns)
+    throw Error(label + "支持 1 至 " + LIMIT + " 行、1 至 " + maxColumns + " 列。");
+  return m.map((row,i) => {
+    if (!Array.isArray(row) || row.length !== m[0].length) throw Error("第 " + (i+1) + " 行
+\ 的列数与第一行不同，请补齐或删除多余的值。");
+    return row.map((s,j) => {
+      try {return number(s);}
+      catch(e){throw Error(label + "第 " + (i+1) + " 行第 " + (j+1) + " 列有误。" + e.messag
+\ e);}
+    });
+  });
+}
+export function parseText(text, maxColumns=LIMIT) {
+  const t = fullWidth(text).replace(/\r\n?/g,"\n")
+    .replace(/\]\s*,?\s*\[/g,"\n").replace(/[\[\](){}⎡⎤⎣⎦⎢⎥]/g," ")
+    .replace(/ *\/ */g, "/").replace(/[;；]/g,"\n");
+  const matrix = [];
+  for (const row of t.split("\n")) {
+    if (!row.trim() && !row.includes("\t")) continue;
+    const cells = [];
+    for (const field of row.split(/[,、\t]/)) {
+      if (!field.trim()) throw Error("第 " + (matrix.length + 1) + " 行第 " + (cells.length 
+\ + 1) + " 列为空，请填写数值。");
+      // Pipes mark a boundary, including when a pasted table puts one in its own field.
+      cells.push(...field.split(/[\s│|]+/).filter(Boolean));
+    }
+    if (cells.length) matrix.push(cells);
+  }
+  if (!matrix.length) throw Error("请先输入矩阵。");
+  validateGrid(matrix, "矩阵", maxColumns);
+  return matrix;kotomino线性代数计算器 V1.0.6                                                        第 3 页
+--------------------------------------------------------------------------------------------
+}
+export const operations = {
+  det:{name:"行列式",formula:"det(A)",icon:"det"},
+  cofactor:{name:"代数余子式",formula:"Cᵢⱼ",icon:"det",square:true},
+  adjugate:{name:"伴随矩阵",formula:"adj(A)",icon:"rows",square:true},
+  power:{name:"矩阵的幂",formula:"Aᵏ",icon:"multiply",square:true},
+  cramer:{name:"克莱姆法则",formula:"xᵢ = Dᵢ/D",icon:"solve",square:true,second:"b"},
+  eigen2:{name:"特征值与对角化",formula:"Av = λv",icon:"eigen",size:2},
+  inverse:{name:"逆矩阵",formula:"A⁻¹",icon:"inverse"},
+  multiply:{name:"矩阵乘法",formula:"A × B",icon:"multiply",second:"B"},
+  solve:{name:"线性方程组",formula:"Ax = b",icon:"solve",second:"b"},
+  rank:{name:"矩阵的秩",formula:"rank(A)",icon:"rank"},
+  nullspace:{name:"零空间",formula:"ker(A)",icon:"rows"},
+  colspace:{name:"列空间",formula:"Col(A)",icon:"rows"},
+  rref:{name:"行最简形",formula:"rref(A)",icon:"rows"},
+  transpose:{name:"转置",formula:"Aᵀ",icon:"transpose"},
+  add:{name:"矩阵加法",formula:"A + B",icon:"plus",second:"B"},
+  subtract:{name:"矩阵减法",formula:"A − B",icon:"minus",second:"B"}
+};
+
+function eliminate(matrix, pivotColumns, reduced=true, recordSteps=true) {
+  const m = matrix.map(row => row.slice()), pivots=[], steps=[];
+  let product=one, swaps=0;
+  for (let j=0;j<pivotColumns && pivots.length<m.length;j++) {
+    const i=pivots.length, k=m.findIndex((row,r) => r>=i && nz(row[j]));
+    if(k<0) continue;
+    const actions=[];
+    if(i!==k){[m[i],m[k]]=[m[k],m[i]]; swaps++; if (recordSteps) actions.push(R(i)+" ↔ "+R(
+\ k));}
+    const p=m[i][j];
+    product=mul(product,p);
+    if(reduced && fmt(p)!=="1"){m[i]=m[i].map(v=>div(v,p));actions.push(R(i)+" ÷ ("+fmt(p)+
+\ ")");}
+    for(let r=reduced?0:i+1;r<m.length;r++){
+      if(r===i || !nz(m[r][j])) continue;
+      const f=div(m[r][j],m[i][j]);
+      m[r]=m[r].map((v,c)=>sub(v,mul(f,m[i][c])));
+      if (recordSteps) actions.push(R(r)+" ← "+R(r)+" − ("+fmt(f)+")"+R(i));
+    }
+    pivots.push(j);
+    if (recordSteps) steps.push({title:"第 "+(j+1)+" 列取主元 "+fmt(p),body:actions.join("，
+\ ") || "这一列已满足主元条件。",matrix:formatted(m)});
+  }
+  return {m,pivots,steps,product:swaps%2?neg(product):product,swaps};
+}
+const dot=(a,b)=>a.reduce((s,v,i)=>add(s,mul(v,b[i])),zero);
+const freeColumns = (columns, pivots) => Array.from({length: columns}, (_, j) => j).filter(j
+\  => !pivots.includes(j));
+const transpose = matrix => matrix[0].map((_, j) => col(matrix, j));
+const multiply = (left, right) => {kotomino线性代数计算器 V1.0.6                                                        第 4 页
+--------------------------------------------------------------------------------------------
+  const columns = transpose(right);
+  return left.map(row => columns.map(column => dot(row, column)));
+};
+const scalarResult = (value, steps) => ({kind: "scalar", value: String(value), steps});
+const matrixResult = (matrix, steps) => ({kind: "matrix", matrix: formatted(matrix), steps})
+\ ;
+export const POWER_LIMIT = 16;
+
+function integerSqrt(n) {
+  if (n < 2n) return n;
+  let root = 1n << BigInt(Math.ceil(n.toString(2).length / 2));
+  let next = (root + n / root) / 2n;
+  while (next < root) {
+    root = next;
+    next = (root + n / root) / 2n;
+  }
+  return root;
+}
+
+const abs = value => value[0] < 0n ? neg(value) : value;
+const numeric = ([n, d]) => Number(n) / Number(d);
+const texRational = ([n, d]) => d === 1n ? String(n) : (n < 0n ? "-" : "") + "\\frac{" + (n 
+\ < 0n ? -n : n) + "}{" + d + "}";
+const rationalLabel = value => ({ text: fmt(value), tex: texRational(value) });
+
+function spectrum2(A) {
+  const [[a,b],[c,d]] = A;
+  const two = [2n, 1n];
+  const trace = add(a, d), determinant = sub(mul(a, d), mul(b, c));
+  const center = div(trace, two);
+  const discriminant = sub(mul(trace, trace), mul([4n, 1n], determinant));
+  const delta = div(discriminant, [4n, 1n]);
+  const isComplex = delta[0] < 0n;
+  const [n, denominator] = abs(delta);
+  const rootN = integerSqrt(n), rootD = integerSqrt(denominator);
+  const squareRoot = rootN * rootN === n && rootD * rootD === denominator ? rational(rootN, 
+\ rootD) : null;
+  const radicand = isComplex && squareRoot ? [-1n, 1n] : delta;
+  const lift = (value, coefficient = zero) => [value, coefficient];
+  const sum = ([u,v], [x,y]) => [add(u,x), add(v,y)];
+  const product = ([u,v], [x,y]) => [add(mul(u,x), mul(mul(v,y), radicand)), add(mul(u,y), m
+\ ul(v,x))];
+  const equal = ([u,v], [x,y]) => !nz(sub(u,x)) && !nz(sub(v,y));
+  const divideBy = ([u,v], divisor) => [div(u, divisor), div(v, divisor)];
+  const shift = (entry, [u,v]) => [sub(entry, u), neg(v)];
+
+  function radicalLabel([u,v], latex) {
+    const format = latex ? texRational : fmt;
+    if (!nz(v)) return format(u);
+    const magnitude = abs(v);kotomino线性代数计算器 V1.0.6                                                        第 5 页
+--------------------------------------------------------------------------------------------
+    const root = latex ? "\\sqrt{" + format(abs(radicand)) + "}" : "√(" + format(abs(radica
+\ nd)) + ")";
+    const atom = isComplex ? (squareRoot ? "i" : "i" + root) : root;
+    const scale = equal(lift(magnitude), lift(one)) ? "" : format(magnitude) + (latex ? "\\,
+\ " : "·");
+    const real = nz(u) ? format(u) : "";
+    const sign = v[0] < 0n ? "-" : real ? "+" : "";
+    return real + sign + scale + atom;
+  }
+  const label = value => ({text: radicalLabel(value, false), tex: radicalLabel(value, true)}
+\ );
+  const display = matrix => matrix.map(row => row.map(label));
+  const repeated = !nz(delta);
+  const scalar = repeated && !nz(b) && !nz(c) && !nz(sub(a,d));
+  const lambda = sign => {
+    const direction = sign === 1 ? one : neg(one);
+    if (!isComplex && squareRoot) return lift(add(center, mul(direction, squareRoot)));
+    return lift(center, isComplex && squareRoot ? mul(direction, squareRoot) : direction);
+  };
+  function eigenvector(value) {
+    if (nz(b)) return [lift(one), divideBy(sum(value, lift(neg(a))), b)];
+    if (nz(c)) return [divideBy(sum(value, lift(neg(d))), c), lift(one)];
+    return equal(value, lift(a)) ? [lift(one), lift(zero)] : [lift(zero), lift(one)];
+  }
+  const roots = repeated ? [lambda(1)] : [lambda(1), lambda(-1)];
+  const spaces = roots.map(value => ({value, vectors: scalar ? ident(2).map(row => row.map(e
+\ ntry => lift(entry))) : [eigenvector(value)]}));
+  const vectors = spaces.flatMap(space => space.vectors);
+  const diagonalValues = spaces.flatMap(space => space.vectors.map(() => space.value));
+  let diagonalization = null;
+  if (vectors.length === 2) {
+    const P = transpose(vectors);
+    const D = diagonalValues.map((value, i) => diagonalValues.map((_, j) => i === j ? value 
+\ : lift(zero)));
+    const AP = A.map(row => vectors.map(vector => sum(product(lift(row[0]), vector[0]), prod
+\ uct(lift(row[1]), vector[1]))));
+    const PD = P.map(row => row.map((entry, j) => product(entry, diagonalValues[j])));
+    diagonalization = {P: display(P), D: display(D), AP: display(AP), PD: display(PD),
+      verified: AP.every((row, i) => row.every((entry, j) => equal(entry, PD[i][j])))};
+  }
+  const detail = scalar ? "A 是数量矩阵，整个平面都是特征空间，任意一组平面基均可用于对角化
+\ 。"
+    : repeated ? "重根只有一个线性无关的特征向量，无法对角化。"
+    : isComplex ? "有两个共轭复特征值，可在复数域对角化。"
+    : "两个不同的实特征值给出两条独立的特征方向，可在实数域对角化。";
+  const polynomial = (latex = false) => {
+    const format = latex ? texRational : fmt;
+    const term = (coefficient, variable) => nz(coefficient)
+      ? (coefficient[0] < 0n ? "-" : "+") + (variable && fmt(abs(coefficient)) === "1" ? "" 
+\ : format(abs(coefficient))) + variable : "";kotomino线性代数计算器 V1.0.6                                                        第 6 页
+--------------------------------------------------------------------------------------------
+    return (latex ? "\\lambda^2" : "λ²") + term(neg(trace), latex ? "\\lambda" : "λ") + t
+\ erm(determinant, "");
+  };
+  const toPoint = ([u,v]) => numeric(u) + (nz(v) ? numeric(v) * Math.sqrt(numeric(delta)) : 
+\ 0);
+  return {
+    kind: "spectrum",
+    value: diagonalization ? (isComplex ? "可复对角化" : "可实对角化") : "不可对角化",
+    detail, trace: rationalLabel(trace), determinant: rationalLabel(determinant), discrimina
+\ nt: rationalLabel(discriminant),
+    polynomial: {text: polynomial(), tex: polynomial(true)},
+    roots: spaces.map(({value, vectors}) => ({
+      value: label(value), multiplicity: repeated ? 2 : 1, vectors: display(vectors),
+      shifted: display([[shift(a, value), lift(b)], [lift(c), shift(d, value)]])
+    })),
+    diagonalization,
+    graph: { matrix: A.map(row => row.map(numeric)), directions: isComplex || scalar ? [] : 
+\ vectors.map(vector => vector.map(toPoint)),
+      note: isComplex ? "复特征值在实平面上没有对应的特征方向。" : scalar ? "每条经过原点的
+\ 直线都是特征方向。" : "" }
+  };
+}
+
+function determinant(matrix) {
+  const size = matrix.length;
+  const { pivots, product } = eliminate(matrix, size, false, false);
+  return pivots.length === size ? product : zero;
+}
+
+function cofactor(matrix, row, column) {
+  const minor = matrix.filter((_, i) => i !== row).map(values => values.filter((_, j) => j !
+\ == column));
+  const value = determinant(minor);
+  const sign = (row + column) % 2 ? -1 : 1;
+  return { minor, determinant: value, sign, value: sign < 0 ? neg(value) : value };
+}
+
+function inverseByElimination(A) {
+  const I = ident(A.length);
+  return eliminate(A.map((row, i) => row.concat(I[i])), A.length);
+}
+
+function matrixPower(A, exponent) {
+  if (!Number.isInteger(exponent) || Math.abs(exponent) > POWER_LIMIT) {
+    throw Error("指数必须是 −" + POWER_LIMIT + " 到 " + POWER_LIMIT + " 的整数。");
+  }
+  const formula = "A^" + (exponent < 0 ? "(" + exponent + ")" : exponent);
+  const steps = [];
+  let base = A;
+  if (exponent < 0) {kotomino线性代数计算器 V1.0.6                                                        第 7 页
+--------------------------------------------------------------------------------------------
+    const inverse = inverseByElimination(A);
+    steps.push(...inverse.steps);
+    if (inverse.pivots.length !== A.length) {
+      return { kind: "message", value: "负整数幂不存在", detail: "矩阵 A 不可逆，无法计算负
+\ 整数幂。", formula, steps };
+    }
+    base = inverse.m.map(row => row.slice(A.length));
+    steps.push({title: "求逆矩阵", body: "将负整数幂转成 (A⁻¹)^" + (-exponent) + "。", matr
+\ ix: formatted(base)});
+  }
+  let result = ident(A.length);
+  if (exponent === 0) steps.push({title: "零次幂", body: "方阵的零次幂等于同阶单位矩阵。"});
+  let factor = 1, accumulated = 0;
+  for (let remaining = Math.abs(exponent); remaining > 0; remaining = Math.floor(remaining /
+\  2)) {
+    if (remaining % 2) {
+      result = multiply(result, base);
+      steps.push({title: "乘入当前因子", body: "已累计 " + accumulated + " 次，乘入 " + fact
+\ or + " 次幂。", matrix: formatted(result)});
+      accumulated += factor;
+    }
+    if (remaining > 1) {
+      base = multiply(base, base);
+      steps.push({title: "平方", body: "用两份 " + factor + " 次幂得到 " + (factor * 2) + " 
+\ 次幂。", matrix: formatted(base)});
+      factor *= 2;
+    }
+  }
+  return { ...matrixResult(result, steps), formula };
+}
+
+function cramer(A, b) {
+  const D = determinant(A);
+  const steps = [{title: "计算系数行列式 D", body: "D = det(A) = " + fmt(D), matrix: formatt
+\ ed(A)}];
+  if (!nz(D)) return {kind: "message", value: "克莱姆法则不适用", detail: "D = 0。可用「线性
+\ 方程组」判断是无解还是有无穷多解。", steps};
+  const expressions = A[0].map((_, j) => {
+    const replaced = A.map((row, i) => row.map((value, k) => k === j ? b[i][0] : value));
+    const numerator = determinant(replaced);
+    const Dj = "D" + subscript(j + 1);
+    const solution = fmt(div(numerator, D));
+    steps.push({title: "用 b 替换第 " + (j + 1) + " 列", body: Dj + " = " + fmt(numerator) +
+\  "，" + X(j) + " = " + Dj + "/D = " + solution, matrix: formatted(replaced)});
+    return X(j) + " = " + solution;
+  });
+  return {kind: "solution", value: "唯一解", expressions, detail: "D ≠ 0，每个未知数由替换
+\ 列后的行列式除以 D 得到。", steps};
+}
+kotomino线性代数计算器 V1.0.6                                                        第 8 页
+--------------------------------------------------------------------------------------------
+function subspace(op, A) {
+  const columns = A[0].length;
+  const kernel = op === "nullspace";
+  const { m, pivots, steps } = eliminate(A, columns, kernel);
+  let vectors, detail;
+  if (kernel) {
+    const free = freeColumns(columns, pivots);
+    vectors = free.map(column => {
+      const vector = Array(columns).fill(zero);
+      vector[column] = one;
+      pivots.forEach((pivot, row) => { vector[pivot] = neg(m[row][column]); });
+      return vector;
+    });
+    detail = free.length ? "这些基向量的全部线性组合构成 Ax = 0 的解集。" : "Ax = 0 只有零解
+\ ，零空间的基为空集。";
+    steps.push({ title: "求齐次方程组的基础解系", body: free.length
+      ? "自由变量为 " + free.map(X).join("、") + "。依次将一个自由变量设为 1，其余设为 0，解
+\ 出主元变量。"
+      : "每列都有主元，所有未知量都等于 0。" });
+  } else {
+    vectors = pivots.map(j => col(A, j));
+    detail = pivots.length ? "这些基向量张成矩阵 A 的列空间。" : "所有列都是零向量，列空间的
+\ 基为空集。";
+    steps.push({ title: "从原矩阵取基向量", body: pivots.length
+      ? "主元位于第 " + pivots.map(j => j + 1).join("、") + " 列。按相同列号取原矩阵 A 的列
+\ 向量。"
+      : "矩阵没有主元列，列空间只含零向量。" });
+  }
+  return { kind: "basis", value: "维数 " + vectors.length, vectors: formatted(vectors), deta
+\ il, steps };
+}
+const vectorText = (vector, i) => "v" + subscript(i + 1) + " = (" + vector.join(", ") + ")ᵀ"
+\ ;
+export const basisLines = result => result.vectors.length ? result.vectors.map(vectorText) :
+\  ["基为空集 ∅"];
+
+function parameterExpression(constant, terms) {
+  const parts=[];
+  if(nz(constant)) parts.push(fmt(constant));
+  terms.forEach(([v,name])=>{
+    if(!nz(v))return;
+    const negative=v[0]<0n, abs=fmt(negative?neg(v):v);
+    const term=(abs==="1"?"":abs+"·")+name;
+    if(!parts.length)parts.push((negative?"−":"")+term);
+    else parts.push((negative?" − ":" + ")+term);
+  });
+  return parts.join("") || "0";
+}
+export function calculate(op, rawA, rawB, options = {}) {
+  if(!Object.hasOwn(operations,op))throw Error("请选择运算。");kotomino线性代数计算器 V1.0.6                                                        第 9 页
+--------------------------------------------------------------------------------------------
+  const A=validateGrid(rawA,"矩阵 A "), rows=A.length, cols=A[0].length;
+  const {second, square, size} = operations[op];
+  if (size && (rows !== size || cols !== size)) throw Error("此专题需要 2 × 2 矩阵。请修改
+\ 行列数或载入二阶示例。");
+  if (op === "eigen2") return spectrum2(A);
+  if((square||op==="det"||op==="inverse") && rows!==cols)throw Error("此运算需要方阵。请将矩
+\ 阵 A 的行数和列数设为相同。");
+  const B=second ? validateGrid(rawB,second==="b"?"向量 b ":"矩阵 B ") : null;
+  const scalar=scalarResult, matrix=matrixResult;
+  if (op === "cofactor") {
+    const { row = 1, column = 1 } = options;
+    if (!Number.isInteger(row) || !Number.isInteger(column) || row < 1 || column < 1 || row 
+\ > rows || column > cols) {
+      throw Error("请选择矩阵范围内的行与列。");
+    }
+    const result = cofactor(A, row - 1, column - 1);
+    const { minor, sign, value } = result;
+    const steps = [{title: "删去指定行列", body: "删去第 " + row + " 行、第 " + column + " 
+\ 列。", ...(minor.length ? {matrix: formatted(minor)} : {})},
+      {title: "乘上符号因子", body: (minor.length ? "子矩阵行列式为 " + fmt(result.determina
+\ nt) + "。" : "空矩阵的行列式按约定取 1。") + sign + " × (" + fmt(result.determinant) + ")
+\  = " + fmt(value)}];
+    return {...scalar(fmt(value), steps), formula: "C" + subscript(row) + "," + subscript(co
+\ lumn), detail: "第 " + row + " 行、第 " + column + " 列的代数余子式。"};
+  }
+  if (op === "adjugate") {
+    const cofactors = A.map((row, i) => row.map((_, j) => cofactor(A, i, j).value));
+    return matrix(transpose(cofactors), [
+      {title: "计算代数余子式矩阵", body: "在每个位置删去对应行列，对子矩阵行列式乘符号因子
+\ 。", matrix: formatted(cofactors)},
+      {title: "转置余子式矩阵", body: "转置后的矩阵就是 adj(A)。"}
+    ]);
+  }
+  if (op === "power") return matrixPower(A, options.exponent ?? 2);
+  if (op === "nullspace" || op === "colspace") return subspace(op, A);
+  if(op==="det"){
+    const e=eliminate(A,cols,false);
+    const d=e.pivots.length===rows?e.product:zero;
+    const start={title:"化为上三角矩阵",body:"行倍加保持行列式的值，每次交换两行会改变符号。
+\ "};
+    const last={title:"计算对角线乘积",body:(e.swaps%2?"−(":"(")+e.m.map((row,i)=>fmt(row[i]
+\ )).join(" × ")+") = "+fmt(d)};
+    return scalar(fmt(d),[start,...e.steps,last]);
+  }
+  if(op==="inverse"){
+    const e=inverseByElimination(A);
+    if(e.pivots.length!==rows) return {kind:"message",value:"不可逆",detail:"秩为 "+e.pivots
+\ .length+"，小于矩阵阶数 "+rows+"。",steps:e.steps};
+    return matrix(e.m.map(row=>row.slice(cols)),[{title:"构造增广矩阵 [A | I]",body:"对两部
+\ 分同步做初等行变换。"},...e.steps,{title:"取出右半部分",body:"左半部分为单位矩阵，右半部分kotomino线性代数计算器 V1.0.6                                                       第 10 页
+--------------------------------------------------------------------------------------------
+\ 就是 A 的逆矩阵。"}]);
+  }
+  if(op==="rank" || op==="rref"){
+    const e=eliminate(A,cols,op==="rref");
+    const last={title:"数出主元",body:e.pivots.length?"主元位于第 "+e.pivots.map(c=>c+1).joi
+\ n("、")+" 列。":"矩阵的所有元素都为 0。"};
+    return op==="rank"?scalar(e.pivots.length,[...e.steps,last]):matrix(e.m,[...e.steps,last
+\ ]);
+  }
+  if(op==="transpose")return matrix(transpose(A),[{title:"交换行与列",body:"将 A 的第 i 行写
+\ 入结果的第 i 列。"}]);
+  if(op==="multiply"){
+    if(cols!==B.length)throw Error("A 的列数必须等于 B 的行数。当前为 "+cols+" 和 "+B.length
+\ +"。");
+    const C=multiply(A,B);
+    return matrix(C,[{title:"确认乘法维度",body:rows+" × "+cols+" 乘以 "+B.length+" × "+B[
+\ 0].length+"，结果有 "+rows+" 行 "+B[0].length+" 列。"},
+      {title:"计算第一行第一列",body:A[0].map((v,i)=>"("+fmt(v)+") × ("+fmt(B[i][0])+")").j
+\ oin(" + ")+" = "+fmt(C[0][0])},
+      {title:"逐项计算",body:"每个结果元素都是 A 对应行与 B 对应列的点积。"}]);
+  }
+  if(op==="add"||op==="subtract"){
+    if(rows!==B.length||cols!==B[0].length)throw Error("矩阵 A 与 B 的行数、列数必须分别相等
+\ 。");
+    const f=op==="add"?add:sub;
+    return matrix(A.map((row,i)=>row.map((v,j)=>f(v,B[i][j]))),[{title:"按相同位置配对",body
+\ :"第 i 行第 j 列的两个元素依次"+(op==="add"?"相加。":"相减（A 减 B）。")}]);
+  }
+  if(B.length!==rows||B[0].length!==1)throw Error("向量 b 应有 "+rows+" 行、1 列。");
+  if(op==="cramer") return cramer(A,B);
+  const e=eliminate(A.map((r,i)=>r.concat(B[i])),cols);
+  const steps=[{title:"构造增广矩阵 [A | b]",body:"前面的列是各未知量的系数，最后一列是方程
+\ 右侧的常数。"},...e.steps];
+  const bad=e.m.find(r=>r.slice(0,cols).every(v=>!nz(v)) && nz(r[cols]));
+  if(bad)return {kind:"message",value:"无解",detail:"消元后得到矛盾等式 0 = "+fmt(bad[cols])
+\ +"。",steps};
+  const free=freeColumns(cols,e.pivots);
+  const expressions=[];
+  for(let j=0;j<cols;j++){
+    const r=e.pivots.indexOf(j);
+    const val=r<0?"t"+subscript(free.indexOf(j)+1):parameterExpression(e.m[r][cols],free.map
+\ ((c,i)=>[neg(e.m[r][c]),"t"+subscript(i+1)]));
+    expressions.push(X(j)+" = "+val);
+  }
+  const detail=free.length?"t"+(free.length===1?"₁":"₁ … t"+subscript(free.length))+" 可
+\ 取任意实数。":"各未知数均有唯一确定的值。";
+  steps.push({title:free.length?"引入自由参数":"读出解向量",body:detail});
+  return {kind:"solution",value:free.length?"无穷多解":"唯一解",expressions,detail,steps};
+}
+export function asText(op,result){kotomino线性代数计算器 V1.0.6                                                       第 11 页
+--------------------------------------------------------------------------------------------
+  if (result.kind === "spectrum") {
+    const lines = [result.value, "p(λ) = " + result.polynomial.text];
+    result.roots.forEach(({value,vectors}) => {
+      lines.push("λ = " + value.text, "特征空间基：" + vectors.map(vector => "(" + vector.m
+\ ap(entry => entry.text).join(", ") + ")ᵀ").join("，"));
+    });
+    if (result.diagonalization) {
+      for (const name of ["P", "D", "AP", "PD"]) {
+        lines.push(name + " =\n" + result.diagonalization[name].map(row => row.map(entry => 
+\ entry.text).join("\t")).join("\n"));
+      }
+      if (result.diagonalization.verified) lines.push("AP = PD");
+    }
+    return [...lines, result.detail].join("\n");
+  }
+  const formula = result.formula || operations[op].formula;
+  if (result.kind === "basis") return [formula + " · " + result.value, ...basisLines(result
+\ ), result.detail].join("\n");
+  const value=result.matrix?result.matrix.map(r=>r.join("\t")).join("\n"):result.value;
+  return formula+(result.matrix?" =\n":" = ")+value+(result.expressions?"\n"+result.expressi
+\ ons.join("\n"):"")+(result.detail?"\n"+result.detail:"");
+}
+/* ===== 文件：dist/js/ocr.js ===== */
+import { LIMIT, number } from "./math.js";
+
+const median = a => a.length ? [...a].sort((x,y)=>x-y)[Math.floor(a.length/2)] : 0;
+const bound = (v,a,b) => Math.min(b, Math.max(a,v));
+function makeCanvas(w,h) {
+  const c=document.createElement("canvas"); c.width=Math.max(1,Math.ceil(w));c.height=Math.m
+\ ax(1,Math.ceil(h));return c;
+}
+function otsu(hist,total){
+  let sum=0, sumLow=0, low=0, best=-1, threshold=128;
+  for(let i=0;i<256;i++)sum+=hist[i]*i;
+  for(let i=0;i<255;i++){
+    low+=hist[i];sumLow+=hist[i]*i;
+    if(!low||low===total)continue;
+    const delta=sumLow/low-(sum-sumLow)/(total-low);
+    const score=low*(total-low)*delta*delta;
+    if(score>best){best=score;threshold=i;}
+  }
+  return threshold;
+}
+function components(mask,w,h) {
+  const ids=new Int32Array(w*h), queue=new Int32Array(w*h), boxes=[null];
+  for(let p=0;p<mask.length;p++){
+    if(!mask[p]||ids[p])continue;
+    const id=boxes.length;
+    let x0=w,x1=0,y0=h,y1=0,head=0,tail=1;
+    queue[0]=p;ids[p]=id;kotomino线性代数计算器 V1.0.6                                                       第 12 页
+--------------------------------------------------------------------------------------------
+    while(head<tail){
+      const k=queue[head++],x=k%w,y=Math.floor(k/w);
+      x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);
+      for(let b=Math.max(0,y-1);b<=Math.min(h-1,y+1);b++){
+        for(let a=Math.max(0,x-1);a<=Math.min(w-1,x+1);a++){
+          const n=b*w+a;
+          if(mask[n]&&!ids[n]){ids[n]=id;queue[tail++]=n;}
+        }
+      }
+    }
+    boxes.push({id,x0,x1,y0,y1,w:x1-x0+1,h:y1-y0+1,count:tail});
+  }
+  return {ids,boxes:boxes.slice(1)};
+}
+function looksLikeFrame(b,ids,w){
+  if(b.w<7||b.h<8)return false;
+  const xpad=Math.max(1,Math.round(b.w*.11)),ypad=Math.max(1,Math.round(b.h*.11));
+  let inside=0, left=0, right=0;
+  for(let y=b.y0;y<=b.y1;y++)for(let x=b.x0;x<=b.x1;x++){
+    if(ids[y*w+x]!==b.id)continue;
+    if(x<b.x0+xpad)left++;else if(x>b.x1-xpad)right++;
+    else if(y>=b.y0+ypad&&y<=b.y1-ypad)inside++;
+  }
+  return inside/b.count<.055 && (left>.45*b.h || right>.45*b.h);
+}
+function bands(indices,mergeGap){
+  const groups=[];
+  for(const item of indices){
+    const last=groups.at(-1);
+    if(!last || item.lo-last.hi-1>mergeGap)groups.push({lo:item.lo,hi:item.hi,items:[item.bo
+\ x]});
+    else{last.hi=Math.max(last.hi,item.hi);last.items.push(item.box);}
+  }
+  return groups;
+}
+export function segment(rgba,w,h,maxColumns=LIMIT){
+  const hist=new Uint32Array(256),gray=new Uint8Array(w*h),mask=new Uint8Array(w*h);
+  for(let i=0;i<gray.length;i++){
+    const p=i*4,a=rgba[p+3]/255;
+    const g=Math.round((rgba[p]*.299+rgba[p+1]*.587+rgba[p+2]*.114)*a+255*(1-a));
+    gray[i]=g;hist[g]++;
+  }
+  const threshold=otsu(hist,gray.length),low=hist.slice(0,threshold+1).reduce((a,b)=>a+b,0);
+  const invert=low>gray.length*.55;
+  for(let i=0;i<gray.length;i++)mask[i]=invert?+(gray[i]>threshold):+(gray[i]<=threshold);
+  const {ids,boxes}=components(mask,w,h);
+  let candidates=boxes.filter(b=>b.count>=2 && b.w<w*.94 && b.h<h*.98 && !looksLikeFrame(b,i
+\ ds,w));
+  const digitlike=candidates.filter(b=>b.h>=5 && b.w/b.h>.14 && b.w/b.h<1.65 && b.count/(b.w
+\ *b.h)>.10);kotomino线性代数计算器 V1.0.6                                                       第 13 页
+--------------------------------------------------------------------------------------------
+  const typical=median(digitlike.map(b=>b.h));
+  if(!typical)throw Error("没有找到清晰的数字。请框选矩阵区域，或更换图片。");
+  candidates=candidates.filter(b=>b.h<=typical*1.65 && b.w<=typical*4 && b.count>=Math.max(2
+\ ,typical*typical*.004));
+  const keep=new Uint8Array(boxes.length+1);
+  for(const b of candidates)keep[b.id]=1;
+  for(let i=0;i<mask.length;i++)mask[i]=keep[ids[i]];
+  const rows=bands(candidates.map(box=>({lo:box.y0,hi:box.y1,box})).sort((a,b)=>a.lo-b.lo),M
+\ ath.max(1,typical*.16))
+    .filter(row=>row.hi-row.lo+1>=typical*.52);
+  // A monospaced decimal point leaves more whitespace than a full-width digit.
+  // Learn the break between glyph gaps and cell gaps across all rows.
+  const rowItems=rows.map(row=>row.items.map(box=>({lo:box.x0,hi:box.x1,box})).sort((a,b)=>a
+\ .lo-b.lo));
+  const gaps=rowItems.flatMap(items=>items.slice(1).map((item,i)=>(item.lo-items[i].hi-1)/ty
+\ pical))
+    .filter(g=>g>0).sort((a,b)=>a-b);
+  let split=.64, strongest=1.75;
+  for(let i=1;i<gaps.length;i++){
+    const lo=gaps[i-1],hi=gaps[i],ratio=hi/Math.max(lo,.18);
+    if(lo<=.85 && hi>=.62 && ratio>strongest){
+      strongest=ratio;split=bound((lo+hi)/2,.42,.90);
+    }
+  }
+  const grid=rowItems.map((items,i)=>bands(items,Math.max(2,typical*split))
+    .map(g=>({x:g.lo,y:Math.min(...g.items.map(b=>b.y0)),w:g.hi-g.lo+1,
+      h:Math.max(...g.items.map(b=>b.y1))-Math.min(...g.items.map(b=>b.y0))+1,
+      parts:g.items.sort((a,b)=>a.x0-b.x0),rowLo:rows[i].lo,rowHi:rows[i].hi})));
+  if(!grid.length || grid.length>LIMIT || grid.some(row=>row.length>maxColumns))throw Error(
+\ `请在原图上框选一个矩阵再识别，最多 ${LIMIT} 行、${maxColumns} 列。`);
+  return {mask,w,h,typical,grid};
+}
+const NX=18,NY=26;
+function normalized(mask,w,b){
+  const pix=new Uint8Array(NX*NY);
+  for(let y=0;y<NY;y++)for(let x=0;x<NX;x++){
+    let on=0;
+    for(const dx of [.25,.75]) for(const dy of [.25,.75]){
+      const xx=b.x0+Math.min(b.w-1,Math.floor((x+dx)*b.w/NX));
+      const yy=b.y0+Math.min(b.h-1,Math.floor((y+dy)*b.h/NY));
+      on+=mask[yy*w+xx] || 0;
+    }
+    pix[y*NX+x]=on;
+  }
+  return pix;
+}
+let glyphs;
+function templates(){
+  if(glyphs)return glyphs;
+  glyphs=[];kotomino线性代数计算器 V1.0.6                                                       第 14 页
+--------------------------------------------------------------------------------------------
+  const c=makeCanvas(88,88),ctx=c.getContext("2d",{willReadFrequently:true});
+  for(const family of ["Arial","Georgia","Times New Roman","Courier New","system-ui","serif"
+\ ,"monospace"]){
+    for(const style of ["","bold ","italic "]){
+      ctx.font=style+"52px "+family;
+      for(const ch of "0123456789/+"){
+        ctx.clearRect(0,0,88,88);ctx.fillText(ch,10,62);
+        const d=ctx.getImageData(0,0,88,88).data,mask=new Uint8Array(88*88);
+        let x0=88,y0=88,x1=-1,y1=-1;
+        for(let i=0;i<mask.length;i++)if(d[i*4+3]>105){mask[i]=1;const x=i%88,y=Math.floor(i
+\ /88);x0=Math.min(x,x0);x1=Math.max(x,x1);y0=Math.min(y,y0);y1=Math.max(y,y1);}
+        if(x1<x0)continue;
+        const b={x0,y0,w:x1-x0+1,h:y1-y0+1};
+        glyphs.push({ch,ratio:b.w/b.h,pix:normalized(mask,88,b)});
+      }
+    }
+  }
+  return glyphs;
+}
+function readGlyph(mask,w,b,height){
+  if(b.h<height*.37){
+    if(b.w>b.h*1.65)return {ch:"-",score:.025,margin:1};
+    if(b.w<=height*.35)return {ch:".",score:.025,margin:1};
+  }
+  const pix=normalized(mask,w,b),ratio=b.w/b.h,scores=new Map();
+  for(const t of templates()){
+    let error=0;
+    for(let i=0;i<pix.length;i++)error+=Math.abs(pix[i]-t.pix[i]);
+    const d=error/(4*pix.length)+.12*Math.abs(Math.log(ratio/t.ratio));
+    if(!scores.has(t.ch)||scores.get(t.ch)>d)scores.set(t.ch,d);
+  }
+  const order=[...scores].sort((a,b)=>a[1]-b[1]);
+  return {ch:order[0][0],score:order[0][1],margin:order[1][1]-order[0][1]};
+}
+function maskCanvas(s){
+  const c=makeCanvas(s.w,s.h),ctx=c.getContext("2d"),img=ctx.createImageData(s.w,s.h);
+  for(let i=0;i<s.mask.length;i++){const k=i*4,v=s.mask[i]?0:255;img.data[k]=img.data[k+1]=i
+\ mg.data[k+2]=v;img.data[k+3]=255;}
+  ctx.putImageData(img,0,0);return c;
+}
+export function prepareSheet(seg) {
+  const src=maskCanvas(seg), cells=seg.grid.flat(),scale=38/seg.typical,lead=80,lineH=78;
+  const size=Math.max(...cells.map(c=>c.w))*scale;
+  const sheet=makeCanvas(lead+size+120,cells.length*lineH+8),ctx=sheet.getContext("2d");
+  ctx.fillStyle="white";ctx.fillRect(0,0,sheet.width,sheet.height);
+  ctx.font="45px Arial";ctx.fillStyle="black";
+  cells.forEach((c,i)=>{
+    const baseline=i*lineH+56;
+    ctx.fillText("23",10,baseline);
+    ctx.drawImage(src,c.x,c.y,c.w,c.h,lead,baseline-(c.rowHi-c.y+1)*scale,c.w*scale,c.h*scalkotomino线性代数计算器 V1.0.6                                                       第 15 页
+--------------------------------------------------------------------------------------------
+\ e);
+    ctx.fillText("45",lead+c.w*scale+22,baseline);
+  });
+  return {sheet,lineH,lead,scale,cells};
+}
+function valid(token){try{number(token);return true;}catch{return false;}}
+export function decodeCells(seg,pack,data) {
+  const lines=(data?.blocks||[]).flatMap(b=>b.paragraphs||[]).flatMap(p=>p.lines||[]);
+  const wordsByLine=new Map();
+  for(const line of lines){
+    const mid=(line.bbox.y0+line.bbox.y1)/2, i=Math.floor(mid/pack.lineH);
+    if(i<0||i>=pack.cells.length)continue;
+    const central=(line.words||[]).filter(word=>{
+      const x=(word.bbox.x0+word.bbox.x1)/2;
+      return x>=pack.lead-5 && x<pack.lead+pack.cells[i].w*pack.scale+11;
+    });
+    const compact=line.text.replace(/\s/g,"");
+    const anchored=compact.match(/^23(.+?)45$/);
+    // Separately detect the artificial edge words, even when OCR joins a whole
+    // line into one word. Their digits must never become part of a cell.
+    const isolated=central.filter(w=>w.bbox.x0>=pack.lead-6 && w.bbox.x1<=pack.lead+pack.cel
+\ ls[i].w*pack.scale+8);
+    const token=anchored ? anchored[1] : isolated.map(w=>w.text).join("").replace(/\s/g,"");
+    wordsByLine.set(i,{token,conf:isolated.length?Math.min(...isolated.map(w=>w.confidence))
+\ :0});
+  }
+  const warnings=[];
+  let i=0;
+  const values=seg.grid.map((row,r)=>row.map((cell,c)=>{
+    const g=cell.parts.map(b=>readGlyph(seg.mask,seg.w,b,seg.typical));
+    const templ=g.map(v=>v.ch).join(""), strict=g.every(v=>v.score<.16&&v.margin>.035), okay
+\ =g.every(v=>v.score<.32);
+    const rec=wordsByLine.get(i++)||{},ocr=rec.token||"";
+    let v="?";
+    if(valid(templ)&&(strict || !valid(ocr)&&okay))v=templ;
+    else if(valid(ocr))v=ocr;
+    else if(valid(templ)&&okay)v=templ;
+    if(v==="?" || (!strict && (ocr!==templ || rec.conf<55)))warnings.push([r,c]);
+    return v;
+  }));
+  return {values,warnings};
+}
+let workerPromise,report=()=>{},engineFault;
+function worker(){
+  if(!workerPromise){
+    const dir=new URL("../ocr/",import.meta.url).href;
+    workerPromise=(async()=>{
+      if(!globalThis.Tesseract)await new Promise((resolve,reject)=>{
+        const s=document.createElement("script");s.src=dir+"tesseract.min.js";s.onload=resol
+\ ve;s.onerror=()=>{s.remove();reject(Error("识别引擎未能加载，请重试。"));};document.head.akotomino线性代数计算器 V1.0.6                                                       第 16 页
+--------------------------------------------------------------------------------------------
+\ ppend(s);
+      });
+      const w=await globalThis.Tesseract.createWorker("eng",1,{
+        workerPath:dir+"worker.min.js",workerBlobURL:false,
+        corePath:dir+"tesseract-core-lstm.js",langPath:dir,gzip:true,
+        logger:m=>report(m.status,m.progress),errorHandler:e=>engineFault?.(Error(String(e))
+\ )
+      });
+      await w.setParameters({tessedit_pageseg_mode:"6",tessedit_char_whitelist:"0123456789+-
+\ ./",preserve_interword_spaces:"1",user_defined_dpi:"160"});
+      return w;
+    })().catch(e=>{workerPromise=undefined;throw e;});
+  }
+  return workerPromise;
+}
+export async function recognizeCanvas(canvas,onProgress=()=>{},maxColumns=LIMIT){
+  const ctx=canvas.getContext("2d",{willReadFrequently:true}),rgba=ctx.getImageData(0,0,canv
+\ as.width,canvas.height).data;
+  const seg=segment(rgba,canvas.width,canvas.height,maxColumns),pack=prepareSheet(seg);
+  report=(stage,p)=>onProgress(stage==="recognizing text"?"正在识别数字":"正在加载本机识别引
+\ 擎",stage==="recognizing text"?Math.round(p*100):null);
+  let timer,w;
+  try{
+    const stopped=new Promise((_,reject)=>{engineFault=reject;timer=setTimeout(()=>reject(Er
+\ ror("识别超时")),55000);});
+    const work=(async()=>{w=await worker();return (await w.recognize(pack.sheet,{}, {blocks:
+\ true,text:true})).data;})();
+    const data=await Promise.race([work,stopped]);
+    return {...decodeCells(seg,pack,data),fallback:false};
+  }catch{
+    if(w)w.terminate().catch(()=>{});
+    workerPromise=undefined;
+    return {...decodeCells(seg,pack,null),fallback:true};
+  }finally{clearTimeout(timer);engineFault=undefined;report=()=>{};}
+}
+export function imageCanvas(image,crop){
+  const sw=image.naturalWidth,sh=image.naturalHeight;
+  const rect=crop||{x:0,y:0,w:1,h:1};
+  const sx=bound(rect.x,0,1)*sw,sy=bound(rect.y,0,1)*sh,ww=bound(rect.w,0,1)*sw,hh=bound(rec
+\ t.h,0,1)*sh;
+  const scale=Math.min(3,1500/Math.max(ww,hh));
+  const c=makeCanvas(ww*scale,hh*scale),ctx=c.getContext("2d",{willReadFrequently:true});
+  ctx.fillStyle="white";ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(image,sx,sy,ww,hh,0
+\ ,0,c.width,c.height);return c;
+}
+/* ===== 文件：src/workspace.jsx ===== */
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
+import { GlassSurface, Scalar } from "app-effects";kotomino线性代数计算器 V1.0.6                                                       第 17 页
+--------------------------------------------------------------------------------------------
+import { LIMIT, POWER_LIMIT, operations, calculate, validateGrid, parseText, asText, basisLi
+\ nes } from "../dist/js/math.js";
+import { Button, Icon, Modal, Select, Tag, TextArea } from "./ui.jsx";
+import { Scanner } from "./scanner.jsx";
+import { MatrixKeypad } from "./keypad.jsx";
+import { SpectrumPanel } from "./spectrum.jsx";
+import { augmentedTarget, editNumberText, operationOptions, parseClipboardMatrix, readDraft,
+\  splitAugmented } from "./workbench.mjs";
+
+const rowsOf = (n, fn) => Array.from({ length: n }, (_, i) => fn(i));
+const clone = m => m.map(row => row.slice());
+const resize = (m, rows, cols) => rowsOf(rows, i => rowsOf(cols, j => m[i]?.[j] ?? "0"));
+const label = name => name === augmentedTarget ? "增广矩阵 [A | b]" : name === "b" ? "向量 b
+\ " : "矩阵 " + name;
+const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
+const storeKey = "matrixstudio.history.v1";
+const draftKey = "matrixstudio.draft.v1";
+const coverKey = "matrixstudio.cover.v1";
+const keypadModeKey = "matrixstudio.keypad.v1";
+const covers = [
+  { id: "cover", name: "白底群像" },
+  { id: "sakura", name: "樱花树下" },
+  { id: "festival", name: "祭典摊位" },
+  { id: "hallway", name: "校园走廊" },
+  { id: "dango", name: "团子大家族" },
+  { id: "summer", name: "夏日合影" }
+];
+const coverSource = id => "./assets/clannad-" + id + ".webp?v=2";
+const kotomiArt = { "--kotomi-art": `url("${coverSource("summer")}")` };
+
+function savedCover() {
+  try {
+    const id = localStorage.getItem(coverKey);
+    if (covers.some(cover => cover.id === id)) return id;
+  } catch {}
+  return "summer";
+}
+
+const groups = [
+  { name: "矩阵属性", items: ["det", "rank", "cofactor"] },
+  { name: "矩阵运算", items: ["inverse", "adjugate", "power", "transpose", "multiply", "add"
+\ , "subtract"] },
+  { name: "线性系统", items: ["rref", "solve", "cramer", "nullspace", "colspace"] },
+  { name: "特征分析", items: ["eigen2"] }
+];
+const meta = {
+  det: ["|A|", "计算方阵的行列式，并查看每一步行变换。"],
+  cofactor: ["Cᵢⱼ", "选定一行一列，查看子矩阵和代数余子式。"],
+  adjugate: ["adj", "计算代数余子式矩阵并转置，奇异方阵也可计算。"],
+  power: ["Aᵏ", "求方阵的整数次幂。负次幂要求矩阵可逆。"],kotomino线性代数计算器 V1.0.6                                                       第 18 页
+--------------------------------------------------------------------------------------------
+  cramer: ["Dᵢ/D", "用替换列后的行列式求唯一解，要求 det(A) ≠ 0。"],
+  rank: ["r", "将矩阵化为阶梯形，数出线性无关的行。"],
+  inverse: ["A⁻¹", "通过初等行变换求方阵的逆，检查矩阵是否可逆。"],
+  transpose: ["Aᵀ", "将原矩阵的行与列互换。"],
+  multiply: ["×", "用行与列的点积，计算 A 与 B 的乘积。"],
+  add: ["+", "将两个同型矩阵中位置相同的元素相加。"],
+  subtract: ["−", "将矩阵 A 中的各个元素减去 B 中对应的元素。"],
+  rref: ["R", "通过高斯–约旦消元得到行最简形。"],
+  nullspace: ["ker", "求齐次方程组 Ax = 0 的基础解系和零空间维数。"],
+  colspace: ["Col", "找出原矩阵中构成列空间一组基的列，并计算维数。"],
+  solve: ["Ax", "输入系数矩阵 A 和常数列 b，求解线性方程组。"],
+  eigen2: ["λ", "输入 2 × 2 矩阵，求特征值和特征空间，并查看对角化验算及二维变换。"]
+};
+const samples = [
+  { title: "对称矩阵的行列式", note: "三阶方阵 · 整数", op: "det", A: [["2","1","0"],["1","
+\ 3","1"],["0","1","2"]] },
+  { title: "二阶矩阵的特征值与对角化", note: "实特征值 · 验算 AP = PD", op: "eigen2", A: [[
+\ "2","1"],["0","1"]] },
+  { title: "求齐次方程组的基础解系", note: "四个未知数 · 两个自由变量", op: "nullspace", A:
+\  [["1","2","0","-1"],["0","0","2","1"]] },
+  { title: "求二阶矩阵的逆", note: "二阶方阵 · 分数结果", op: "inverse", A: [["4","1"],["2"
+\ ,"3"]] },
+  { title: "两个矩阵相乘", note: "2 × 3 与 3 × 2", op: "multiply", A: [["1","2","3"],["0",
+\ "-1","2"]], B: [["2","0"],["1","3"],["4","-1"]] },
+  { title: "解二元方程组", note: "两个方程 · 唯一解", op: "solve", A: [["2","1"],["1","-1"]
+\ ], b: [["5"],["1"]] },
+  { title: "含自由变量的方程组", note: "三个未知数 · 参数解", op: "solve", A: [["1","1","0"
+\ ],["0","1","1"]], b: [["3"],["4"]] }
+];
+const defaults = {
+  A: clone(samples[0].A),
+  B: [["1","0","0"],["0","1","0"],["0","0","1"]],
+  b: [["1"],["0"],["0"]]
+};
+const initialView = { op: "det", active: "A", matrices: defaults, result: calculate("det", d
+\ efaults.A), issue: "", animated: false };
+function savedView() {
+  try {
+    const draft = readDraft(localStorage.getItem(draftKey));
+    if (draft) {
+      const { op, active, matrices, calculated, options } = draft;
+      const outcome = calculated ? evaluate(op, matrices, options) : { result: null, issue: 
+\ "" };
+      return { op, active, matrices, options, animated: false, ...outcome };
+    }
+  } catch {}
+  return initialView;
+}
+function savedHistory() {
+  try {kotomino线性代数计算器 V1.0.6                                                       第 19 页
+--------------------------------------------------------------------------------------------
+    const saved = JSON.parse(localStorage.getItem(storeKey) || "[]");
+    if (Array.isArray(saved)) return saved.filter(row => row && Object.hasOwn(operations, ro
+\ w.op) && Array.isArray(row.A)).slice(0, 30);
+  } catch {}
+  return [];
+}
+function evaluate(op, matrices, options) {
+  try { return { result: calculate(op, matrices.A, matrices[operations[op].second], options)
+\ , issue: "" }; }
+  catch (error) { return { result: null, issue: error.message }; }
+}
+function OpIcon({ op }) {
+  const [glyph] = meta[op];
+  return <span className="op-icon" aria-hidden="true">{glyph}</span>;
+}
+function OpCatalog({ current, choose, picker = false }) {
+  const [query, setQuery] = useState("");
+  const keyword = query.trim().normalize("NFKC").toLowerCase();
+  const visible = groups.map(({name, items}) => ({
+    name, items: items.filter(op => [operations[op].name, operations[op].formula, op]
+      .some(value => value.normalize("NFKC").toLowerCase().includes(keyword)))
+  })).filter(group => group.items.length);
+  return <nav className={picker ? "operation-picker" : undefined} aria-label="运算目录">
+    {picker && <input className="catalog-search" type="search" aria-label="搜索运算" placeho
+\ lder="搜索运算" value={query} onChange={e => setQuery(e.target.value)} />}
+    {!visible.length && <p role="status">没有匹配的运算。</p>}
+    {visible.map(group => <section className="catalog-group" key={group.name}>
+      <h3>{group.name}</h3>
+      <div className="catalog-options">
+        {group.items.map(op => <button type="button" key={op} className="op-row"
+          aria-pressed={op === current} onClick={() => choose(op)}>
+          <span>{operations[op].name}</span><small>{operations[op].formula}</small>
+        </button>)}
+      </div>
+    </section>)}
+  </nav>;
+}
+function Header({ page, show, help }) {
+  return <header className="topbar">
+    <div className="topbar-inner">
+      <div className="brand">
+        {__CLANNAD_THEME__ ? <span className="kotomi-avatar" style={kotomiArt} aria-hidden="
+\ true" /> : <Icon name="calculator" className="app-avatar" />}
+        <div className="brand-copy">
+          <strong><span lang="en">kotomino</span><span>线性代数计算器</span></strong>
+          {__CLANNAD_THEME__ && <small>一之濑琴美 · <span lang="en">CLANNAD</span></small>}
+        </div>
+      </div>
+      <GlassSurface className="top-tabs" width="auto" height="auto" borderRadius={23}
+        backgroundOpacity={0.22} saturation={1.2} borderWidth={0.20} distortionScale={-65}kotomino线性代数计算器 V1.0.6                                                       第 20 页
+--------------------------------------------------------------------------------------------
+        greenOffset={3} blueOffset={5} blur={3} displace={0.8}>
+        <nav className="page-tabs" aria-label="工作空间" data-page={page}>
+          <button type="button" aria-current={page === "work" ? "page" : undefined} onClick=
+\ {() => show("work")}><Icon name="calculator" />计算器</button>
+          <button type="button" aria-current={page === "history" ? "page" : undefined} onCli
+\ ck={() => show("history")}><Icon name="clock" />历史</button>
+        </nav>
+      </GlassSurface>
+      <Button kind="icon-button" className="help-button" symbol="help" onClick={help} aria-l
+\ abel="使用说明" title="使用说明" />
+    </div>
+  </header>;
+}
+function WorkHeading({ children }) {
+  return <GlassSurface className="heading-glass" width="100%" height="auto" borderRadius={22
+\ }
+    backgroundOpacity={0.36} saturation={1.14} borderWidth={0.18} distortionScale={-48}
+    greenOffset={2} blueOffset={4} blur={6} displace={2}>
+    <div className="work-heading">{children}</div>
+  </GlassSurface>;
+}
+function CoverButton({ cover, className, open }) {
+  return <button type="button" className={"cover-trigger " + className}
+    aria-label="更换 CLANNAD 背景" aria-haspopup="dialog" onClick={open}>
+    <img src={coverSource(cover)} alt="" width="320" height="180" />
+    <span className="cover-action">换背景</span>
+  </button>;
+}
+function Covers({ active, change, close }) {
+  return <Modal title="CLANNAD 背景" close={close} wide>
+    <div className="cover-gallery">
+      {covers.map(({ id, name }) => <button type="button" key={id} className="cover-choice"
+        aria-pressed={id === active} onClick={() => change(id)}>
+        <img src={coverSource(id)} alt="" width="320" height="180" loading="lazy" />
+        <span>{name}{id === active && <Icon name="check" />}</span>
+      </button>)}
+    </div>
+  </Modal>;
+}
+function Dimensions({ matrix, locked, change, target }) {
+  return <div className="dimensions">
+    <Select aria-label={label(target) + "行数"} value={matrix.length} disabled={locked} onCh
+\ ange={e => change(+e.target.value, matrix[0].length)}>
+      {rowsOf(LIMIT, i => <option key={i} value={i+1}>{i+1} 行</option>)}
+    </Select><span aria-hidden="true">×</span>
+    <Select aria-label={label(target) + "列数"} value={matrix[0].length} disabled={locked} o
+\ nChange={e => change(matrix.length, +e.target.value)}>
+      {rowsOf(LIMIT, i => <option key={i} value={i+1}>{i+1} 列</option>)}
+    </Select>
+  </div>;kotomino线性代数计算器 V1.0.6                                                       第 21 页
+--------------------------------------------------------------------------------------------
+}
+function OperationOptions({ op, matrix, options, change }) {
+  if (op === "power") return <div className="matrix-options">
+    <label htmlFor="matrixExponent">整数指数 k</label>
+    <Select id="matrixExponent" value={options.exponent} onChange={e => change({ exponent: N
+\ umber(e.target.value) })}>
+      {rowsOf(2 * POWER_LIMIT + 1, i => <option key={i} value={i - POWER_LIMIT}>{i - POWER_L
+\ IMIT}</option>)}
+    </Select>
+  </div>;
+  if (op !== "cofactor") return null;
+  return <div className="matrix-options">
+    <span>余子式位置</span>
+    <Select aria-label="余子式行号" value={options.row} onChange={e => change({ ...options, 
+\ row: Number(e.target.value) })}>
+      {rowsOf(matrix.length, i => <option key={i} value={i + 1}>{i + 1} 行</option>)}
+    </Select>
+    <Select aria-label="余子式列号" value={options.column} onChange={e => change({ ...option
+\ s, column: Number(e.target.value) })}>
+      {rowsOf(matrix[0].length, i => <option key={i} value={i + 1}>{i + 1} 列</option>)}
+    </Select>
+  </div>;
+}
+function MatrixEditor({ panelRef, op, target, matrix, targets, select, edit, replace, text, 
+\ scan, drag, clear, calc, toast, keypadAvailable, options, changeOptions }) {
+  const grid = useRef(null), activeInput = useRef(null), keypadButton = useRef(null);
+  const pendingCaret = useRef(null);
+  const [keypadMode, setKeypadMode] = useState(() => {
+    try {
+      const mode = localStorage.getItem(keypadModeKey);
+      if (mode === "pad" || mode === "system") return mode === "pad";
+    } catch {}
+    return window.matchMedia("(pointer: coarse)").matches;
+  });
+  const [keypadCell, setKeypadCell] = useState(null);
+  const columns = matrix[0].length;
+  const cell = keypadAvailable && keypadCell && matrix[keypadCell.row]?.[keypadCell.column] 
+\ !== undefined ? keypadCell : null;
+  useEffect(() => { setKeypadCell(null); }, [op, target, keypadAvailable]);
+  useLayoutEffect(() => {
+    const pending = pendingCaret.current;
+    if (pending) {
+      pendingCaret.current = null;
+      pending.input.setSelectionRange(pending.caret, pending.caret);
+    }
+  }, [matrix]);
+
+  function rememberKeypadMode(enabled) {
+    setKeypadMode(enabled);
+    try { localStorage.setItem(keypadModeKey, enabled ? "pad" : "system"); } catch {}kotomino线性代数计算器 V1.0.6                                                       第 22 页
+--------------------------------------------------------------------------------------------
+  }
+
+  function activateCell(input) {
+    activeInput.current = input;
+    setKeypadCell({ row: Number(input.dataset.row), column: Number(input.dataset.column) });
+  }
+  function openKeypad() {
+    const last = activeInput.current;
+    const input = grid.current.contains(last) ? last : grid.current.querySelector("input");
+    flushSync(() => rememberKeypadMode(true));
+    input.focus();
+    input.select();
+    activateCell(input);
+  }
+  function finishKeypad() {
+    setKeypadCell(null);
+    keypadButton.current.focus({ preventScroll: true });
+  }
+  function systemKeyboard() {
+    const input = activeInput.current;
+    const start = input.selectionStart, end = input.selectionEnd;
+    flushSync(() => { rememberKeypadMode(false); setKeypadCell(null); });
+    input.blur();
+    input.focus();
+    input.setSelectionRange(start, end);
+  }
+  function pressKey(key) {
+    const input = activeInput.current;
+    const { value, caret } = editNumberText(input.value, input.selectionStart, input.selecti
+\ onEnd, key, input.maxLength);
+    if (value === input.value) {
+      input.setSelectionRange(caret, caret);
+      return;
+    }
+    pendingCaret.current = { input, caret };
+    edit(cell.row, cell.column, value);
+  }
+  function clearCell() {
+    edit(cell.row, cell.column, "");
+  }
+  function moveCell(step) {
+    const index = cell.row * columns + cell.column + step;
+    const row = Math.floor(index / columns), column = index % columns;
+    grid.current.querySelector(`[data-row="${row}"][data-column="${column}"]`)?.focus();
+  }
+  function calculateMatrix() {
+    setKeypadCell(null);
+    calc();
+  }
+  function paste(e, i, j) {kotomino线性代数计算器 V1.0.6                                                       第 23 页
+--------------------------------------------------------------------------------------------
+    if ([...e.clipboardData.items].some(i => i.type.startsWith("image/"))) return;
+    try {
+      const data = parseClipboardMatrix(e.clipboardData.getData("text/plain"));
+      if (!data) return;
+      e.preventDefault();
+      if (data.length === 1 && data[0].length === 1) {
+        edit(i, j, data[0][0]);
+        return;
+      }
+      setKeypadCell(null);
+      replace(target, data);
+      toast("已导入" + label(target));
+    } catch (cause) {
+      e.preventDefault();
+      toast(cause.message);
+    }
+  }
+  function navigate(e, i, j) {
+    if (e.key === "Escape" && cell) { e.preventDefault(); finishKeypad(); return; }
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) setKeypadCell(null);
+    if (!["ArrowUp", "ArrowDown", "Enter"].includes(e.key) || e.ctrlKey || e.metaKey || e.na
+\ tiveEvent.isComposing) return;
+    const moveUp = e.key === "ArrowUp" || (e.key === "Enter" && e.shiftKey);
+    const next = grid.current.querySelector('[data-row="' + (i + (moveUp ? -1 : 1)) + '"][da
+\ ta-column="' + j + '"]');
+    if (next) { e.preventDefault(); next.focus(); }
+  }
+  return <section ref={panelRef} tabIndex={-1} className={"el-card panel input-panel" + (dra
+\ g ? " is-dragging" : "")} aria-labelledby="inputHeading">
+    <header className="panel-head el-card__header">
+      <h2 id="inputHeading">矩阵输入</h2>
+      <div className="input-actions">
+        <Button kind="text" onClick={() => text(target)}>文本输入</Button>
+        <Button kind="soft" symbol="scan" onClick={scan}>导入截图</Button>
+      </div>
+    </header>
+    <div className="input-body el-card__body">
+      <div className="matrix-toolbar">
+        <div className="matrix-targets" aria-label="当前编辑的矩阵">
+          {targets.map(name => <Button key={name} kind={target === name ? "soft" : "neutral"
+\ } aria-pressed={target === name} onClick={() => select(name)}>{label(name)}</Button>)}
+          {targets.includes("b") && <Button kind="text" aria-haspopup="dialog" onClick={() =
+\ > text(augmentedTarget)}>导入增广矩阵</Button>}
+        </div>
+        <Dimensions target={target} matrix={matrix} locked={target === "b"} change={(r,c) =>
+\  replace(target, resize(matrix,r,c))} />
+      </div>
+      <OperationOptions op={op} matrix={matrix} options={options} change={changeOptions} />
+      <div className="matrix-stage">
+        <table className="matrix-editor" style={{ minWidth: 33 + 51 * matrix[0].length }} arkotomino线性代数计算器 V1.0.6                                                       第 24 页
+--------------------------------------------------------------------------------------------
+\ ia-label={label(target)} ref={grid}>
+          <thead><tr><th className="matrix-corner" scope="col">{target}</th>
+            {matrix[0].map((_, j) => <th key={j} scope="col">{j+1}</th>)}
+          </tr></thead>
+          <tbody>{matrix.map((row, i) => <tr key={i}><th scope="row">{i+1}</th>
+            {row.map((value, j) => <td key={j}><input type="text" value={value} data-row={i}
+\  data-column={j}
+              aria-label={label(target) + " 第 " + (i+1) + " 行第 " + (j+1) + " 列"}
+              autoComplete="off" spellCheck={false} inputMode={keypadMode ? "none" : "text"}
+\  maxLength={40}
+              data-keypad-active={cell?.row === i && cell.column === j ? "true" : undefined}
+\  onChange={e => edit(i,j,e.target.value)}
+              onFocus={e => {
+                activeInput.current = e.currentTarget;
+                e.currentTarget.select();
+                if (keypadMode) activateCell(e.currentTarget);
+              }} onClick={e => { if (keypadMode && !cell) activateCell(e.currentTarget); }}
+              onKeyDown={e => navigate(e,i,j)} onPaste={e => paste(e,i,j)} /></td>)}
+          </tr>)}</tbody>
+        </table>
+      </div>
+      <div className="matrix-assist">
+        <p className="matrix-hint">{drag ? "松开图片即可识别" : "分数可写成 1/3。"}</p>
+        <Button ref={keypadButton} kind="text" symbol="keyboard" aria-expanded={Boolean(cell
+\ )} aria-controls={cell ? "matrixKeypad" : undefined}
+          onClick={cell ? finishKeypad : openKeypad}>数字键盘</Button>
+      </div>
+    </div>
+    <footer className="panel-footer"><Button kind="primary" symbol="play" onClick={calculate
+\ Matrix}>开始计算</Button>
+      <Button kind="text" symbol="eraser" onClick={() => { clear(); grid.current.querySelect
+\ or("input")?.focus(); }}>清空</Button>
+    </footer>
+    {cell && <MatrixKeypad cell={cell} field={activeInput} title={label(target) + " · " + (
+\ cell.row + 1) + " 行 " + (cell.column + 1) + " 列"}
+      value={matrix[cell.row][cell.column]} onKey={pressKey} onMove={moveCell} clearCell={cl
+\ earCell} systemKeyboard={systemKeyboard} calculate={calculateMatrix} close={finishKeypad}
+      canGoBack={cell.row > 0 || cell.column > 0} canGoForward={cell.row < matrix.length - 1
+\  || cell.column < columns - 1} />}
+  </section>;
+}
+function MatrixDisplay({ matrix }) {
+  return <div className="matrix-display" style={{ gridTemplateColumns: "repeat(" + matrix[0]
+\ .length + ",max-content)" }}>
+    {matrix.map((row, i) => row.map((value, j) => <span key={i + "," + j}>{value}</span>))}
+  </div>;
+}
+function Results({ panelRef, result, issue, op, matrix, copy, animated, back }) {
+  const formula = result?.formula || operations[op].formula;
+  let explanation = result?.detail;kotomino线性代数计算器 V1.0.6                                                       第 25 页
+--------------------------------------------------------------------------------------------
+  if (op === "det" && result?.kind === "scalar") {
+    explanation = result.value === "0" ? "行列式为零，矩阵 A 不可逆。" : "行列式非零，矩阵 A
+\  可逆。";
+  }
+  if (op === "rank" && result?.kind === "scalar") explanation = "矩阵 A 有 " + result.value 
+\ + " 个线性无关的行。";
+  if (result?.kind === "matrix") explanation = "结果为 " + result.matrix.length + " 行 " + r
+\ esult.matrix[0].length + " 列的矩阵。";
+  return <section ref={panelRef} tabIndex={-1} className="el-card panel result-panel" aria-l
+\ abelledby="resultHeading">
+    <header className="panel-head el-card__header"><h2 id="resultHeading">计算结果</h2>
+      <div className="result-actions">
+        {(result || issue) && <Button kind="text" className="back-to-input" onClick={back}>
+\ 返回输入</Button>}
+        <Button kind="text" symbol="copy" onClick={copy} disabled={!result}>复制</Button>
+      </div>
+    </header>
+    <div className="result-body el-card__body" aria-live="polite">
+      {!result ? <div className={"result-empty " + (issue ? "invalid" : "")}><Icon name={iss
+\ ue ? "info" : "calculator"} />
+        <strong>{issue ? "请检查矩阵" : "输入已更新"}</strong><p>{issue || "点击「开始计算」
+\ 查看当前矩阵的结果。"}</p>
+      </div> : <>
+        <div className="result-box">
+          {result.kind === "scalar" && <div className="formula-result scalar-result"><span>{
+\ formula}</span><Scalar value={result.value} animated={animated} /></div>}
+          {result.kind === "matrix" && <div className="formula-result"><span>{formula} =</sp
+\ an><MatrixDisplay matrix={result.matrix} /></div>}
+          {result.kind === "basis" && <div className="solution"><strong>{result.value}</stro
+\ ng>
+            {basisLines(result).map(line => <div key={line}>{line}</div>)}</div>}
+          {(result.kind === "message" || result.kind === "solution") && <div className="solu
+\ tion">
+            <strong>{result.value}</strong>{result.expressions?.map(line => <div key={line}>
+\ {line}</div>)}</div>}
+        </div>
+        <dl className="result-facts"><div><dt>输入维度</dt><dd className="mono">{matrix.leng
+\ th} × {matrix[0].length}</dd></div>
+          <div><dt>结果说明</dt><dd>{explanation}</dd></div></dl>
+      </>}
+    </div>
+  </section>;
+}
+function StepMatrix({ matrix }) {
+  const [open, setOpen] = useState(false);
+  return <details onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary>查看矩阵</summary>
+    {open && <MatrixDisplay matrix={matrix} />}
+  </details>;
+}kotomino线性代数计算器 V1.0.6                                                       第 26 页
+--------------------------------------------------------------------------------------------
+function Steps({ steps, expanded, toggle }) {
+  if (!steps?.length) return null;
+  return <section className="el-card panel steps-panel">
+    <button type="button" className="steps-toggle" aria-controls="stepList" aria-expanded={e
+\ xpanded} onClick={toggle}>
+      <span><strong>计算步骤</strong><Tag className="step-count">{steps.length} 步</Tag></sp
+\ an>
+      <span className="steps-action">{expanded ? "收起" : "展开"}<Icon name="chevDown" /></s
+\ pan>
+    </button>
+    <ol id="stepList" hidden={!expanded}>{steps.map((step, i) => <li key={i}>
+      <div><strong>{step.title}</strong><p>{step.body}</p></div>
+      {step.matrix && <StepMatrix matrix={step.matrix} />}
+    </li>)}</ol>
+  </section>;
+}
+function revealPanel(panel) {
+  const element = panel.current;
+  if (!element) return;
+  element.focus({ preventScroll: true });
+  element.scrollIntoView({ block: "start" });
+}
+function App() {
+  const [view, setView] = useState(savedView);
+  const [page, setPage] = useState("work");
+  const [cover, setCover] = useState(savedCover);
+  const [history, setHistory] = useState(savedHistory);
+  const [steps, setSteps] = useState(true);
+  const [dialog, setDialog] = useState(null);
+  const [drag, setDrag] = useState(false);
+  const [toast, setToast] = useState("");
+  const timeout = useRef(null), fileControl = useRef(null), scannerKey = useRef(0);
+  const inputPanel = useRef(null), resultPanel = useRef(null);
+  const { op, active, matrices, options, result, issue, animated } = view;
+  const operation = operations[op];
+  const targets = operation.second ? ["A", operation.second] : ["A"];
+  const importTargets = operation.second === "b" ? [...targets, augmentedTarget] : targets;
+  const close = () => setDialog(null);
+  const openCovers = () => setDialog({ name: "covers" });
+  function chooseCover(id) {
+    setCover(id);
+    try { localStorage.setItem(coverKey, id); } catch {}
+    close();
+  }
+  function notify(message) {
+    clearTimeout(timeout.current);
+    setToast(message);
+    timeout.current = setTimeout(() => setToast(""), 2600);
+  }
+  function showScan(file) { setDialog({ name: "scan", file, key: ++scannerKey.current }); }kotomino线性代数计算器 V1.0.6                                                       第 27 页
+--------------------------------------------------------------------------------------------
+  function pick() { fileControl.current.click(); }
+  function choose(next, source = matrices, requestedOptions = next === op ? options : undefi
+\ ned) {
+    const nextOptions = operationOptions(next, source.A, requestedOptions);
+    setView({ op: next, matrices: source, options: nextOptions, active: "A", animated: false
+\ , ...evaluate(next, source, nextOptions) });
+    setPage("work");
+    setSteps(true);
+    close();
+  }
+  function replace(target, data) {
+    if (target === "b" && (data.length !== matrices.A.length || data[0].length !== 1))
+      throw Error("向量 b 需要 " + matrices.A.length + " 行、1 列。");
+    setView(old => {
+      const copy = { ...old.matrices, [target]: clone(data) };
+      if (target === "A") copy.b = resize(copy.b, data.length, 1);
+      return { ...old, active: target, matrices: copy, options: operationOptions(old.op, cop
+\ y.A, old.options), result: null, issue: "" };
+    });
+  }
+  function importMatrix(target, data) {
+    if (target !== augmentedTarget) { replace(target, data); return; }
+    const system = splitAugmented(data);
+    setView(old => ({ ...old, active: "A", matrices: { ...old.matrices, ...system }, result:
+\  null, issue: "" }));
+  }
+  function edit(i,j,value) {
+    setView(old => {
+      const target = old.active;
+      const data = old.matrices[target].map((row, ri) => ri === i ? row.map((n, ci) => ci ==
+\ = j ? value : n) : row);
+      return { ...old, matrices: { ...old.matrices, [target]: data }, result: null, issue: "
+\ " };
+    });
+  }
+  function save(next) {
+    setHistory(next);
+    try { localStorage.setItem(storeKey, JSON.stringify(next)); }
+    catch { notify("浏览器存储不可用，历史仅保留到关闭页面。"); }
+  }
+  function compute() {
+    const next = evaluate(op, matrices, options);
+    setView(old => ({ ...old, ...next, animated: true }));
+    if (window.matchMedia("(max-width: 740px)").matches) requestAnimationFrame(() => revealP
+\ anel(resultPanel));
+    if (!next.result) return;
+    const B = operation.second ? clone(matrices[operation.second]) : undefined;
+    const A = clone(matrices.A), sig = JSON.stringify(options ? [op,A,B,options] : [op,A,B])
+\ ;
+    const r = next.result;kotomino线性代数计算器 V1.0.6                                                       第 28 页
+--------------------------------------------------------------------------------------------
+    const summary = r.kind === "matrix" ? r.matrix.length + " × " + r.matrix[0].length + " 
+\ 矩阵" : r.value;
+    save([{ op,A,B,options,sig,at:Date.now(),summary }, ...history.filter(item => item.sig !
+\ == sig)].slice(0,30));
+  }
+  async function copyResult() {
+    const text = asText(op, result);
+    try { await navigator.clipboard.writeText(text); notify("已复制计算结果"); }
+    catch { setDialog({ name:"copy", text }); }
+  }
+  function restore(row) {
+    try {
+      validateGrid(row.A);
+      const second = operations[row.op].second;
+      if (second) validateGrid(row.B);
+      const data = { ...matrices, A: clone(row.A), b: resize(matrices.b,row.A.length,1) };
+      if (second) data[second] = clone(row.B);
+      choose(row.op, data, row.options);
+    } catch { notify("这条记录的数据不完整。"); }
+  }
+  useEffect(() => {
+    try { localStorage.setItem(draftKey, JSON.stringify({ op, active, matrices, options, cal
+\ culated: Boolean(result) })); }
+    catch {}
+  }, [op, active, matrices, options, result]);
+  useEffect(() => {
+    function paste(e) {
+      const image = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith("image/"
+\ ))?.getAsFile();
+      if (image) { e.preventDefault(); showScan(image); }
+    }
+    function dragover(e) { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault()
+\ ; setDrag(true); } }
+    function dragleave(e) { if (!e.relatedTarget) setDrag(false); }
+    function drop(e) {
+      if (!e.dataTransfer?.files.length) return;
+      e.preventDefault();
+      setDrag(false);
+      const file = [...e.dataTransfer.files].find(f => f.type.startsWith("image/"));
+      if (file) showScan(file);
+      else notify("请选择图片文件。");
+    }
+    window.addEventListener("paste",paste);
+    window.addEventListener("dragover",dragover);
+    window.addEventListener("dragleave",dragleave);
+    window.addEventListener("drop",drop);
+    return () => {
+      window.removeEventListener("paste",paste);
+      window.removeEventListener("dragover",dragover);
+      window.removeEventListener("dragleave",dragleave);kotomino线性代数计算器 V1.0.6                                                       第 29 页
+--------------------------------------------------------------------------------------------
+      window.removeEventListener("drop",drop);
+      clearTimeout(timeout.current);
+    };
+  }, []);
+  useEffect(() => {
+    const key = e => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !dialog && page === "work") {
+        e.preventDefault(); compute();
+      }
+    };
+    window.addEventListener("keydown",key);
+    return () => window.removeEventListener("keydown",key);
+  }, [view,dialog,page,history]);
+
+  return <>
+    <div className="app-wallpaper" data-cover={__CLANNAD_THEME__ ? cover : undefined} aria-h
+\ idden="true">
+      {__CLANNAD_THEME__ && <img src={coverSource(cover)} alt="" fetchPriority="high" />}
+    </div>
+    <a className="skip" href="#main">跳到计算器</a>
+    <Header page={page} show={setPage} help={() => setDialog({ name:"help" })} />
+    <div className={"layout " + (page === "history" ? "history-layout" : "")}>
+      {page === "work" && <aside className="el-card desktop-sidebar panel">
+        <div className="catalog-head"><h2>运算目录</h2></div>
+        <OpCatalog current={op} choose={choose} />
+        {__CLANNAD_THEME__ && <CoverButton cover={cover} className="sidebar-art" open={openC
+\ overs} />}
+        <div className="catalog-foot"><Icon name="shield" />截图在本机处理</div>
+      </aside>}
+      <main id="main" tabIndex={-1}>
+      {page === "work" ? <>
+        <WorkHeading><div>
+          <div className="mobile-row"><Button kind="soft" symbol="sliders" onClick={() => se
+\ tDialog({ name:"operations" })}>切换运算</Button></div>
+          <div className="title-line"><h1>{operation.name}</h1><span className="operation-fo
+\ rmula">{operation.formula}</span></div>
+          <p>{meta[op][1]}</p>
+        </div><div className="heading-actions">
+          {__CLANNAD_THEME__ && <div className="kotomi-portrait" style={kotomiArt} role="img
+\ " aria-label="一之濑琴美" />}
+          <div className="heading-tools">
+            {__CLANNAD_THEME__ && <Button kind="soft" className="mobile-wallpaper" aria-hasp
+\ opup="dialog" onClick={openCovers}>换背景</Button>}
+            <Button symbol="book" className="example-button" onClick={() => setDialog({ name
+\ :"examples" })}>载入示例</Button>
+          </div>
+        </div></WorkHeading>
+        <div className="worksheet">
+          <MatrixEditor panelRef={inputPanel} op={op} keypadAvailable={!dialog} target={acti
+\ ve} matrix={matrices[active]} targets={targets} select={name => setView(old => ({ ...old, kotomino线性代数计算器 V1.0.6                                                       第 30 页
+--------------------------------------------------------------------------------------------
+\ active:name }))}
+            edit={edit} replace={replace} text={target => setDialog({ name:"text", target })
+\ }
+            scan={() => showScan()} drag={drag}
+            options={options} changeOptions={next => setView(old => ({ ...old, options: next
+\ , result: null, issue: "" }))}
+            clear={() => replace(active, matrices[active].map(row => row.map(() => "")))} ca
+\ lc={compute} toast={notify} />
+          {result?.kind === "spectrum"
+            ? <SpectrumPanel panelRef={resultPanel} data={result} copy={copyResult} back={()
+\  => revealPanel(inputPanel)} />
+            : <Results panelRef={resultPanel} result={result} issue={issue} op={op} matrix={
+\ matrices.A} copy={copyResult} animated={animated} back={() => revealPanel(inputPanel)} />}
+        </div>
+        <Steps steps={result?.steps} expanded={steps} toggle={() => setSteps(!steps)} />
+      </> : <History history={history} restore={restore} clear={() => setDialog({ name:"clea
+\ r-history" })} back={() => setPage("work")} />}
+      </main>
+    </div>
+    <input ref={fileControl} type="file" accept="image/*" hidden onChange={e => {
+      const file = e.target.files[0]; e.target.value=""; if (file) showScan(file);
+    }} />
+    {dialog?.name === "scan" && <Scanner key={dialog.key} file={dialog.file} close={close} p
+\ ick={pick}
+      targets={importTargets} active={active} label={label} apply={(target,data) => { import
+\ Matrix(target,data); setPage("work"); close(); notify("已填入" + label(target)); }} />}
+    {__CLANNAD_THEME__ && dialog?.name === "covers" && <Covers active={cover} change={choose
+\ Cover} close={close} />}
+    {dialog?.name === "operations" && <Modal title="切换运算" close={close}><OpCatalog curre
+\ nt={op} choose={choose} picker /></Modal>}
+    {dialog?.name === "text" && <TextInput active={dialog.target} targets={importTargets} ma
+\ trices={matrices} close={close} apply={importMatrix} />}
+    {dialog?.name === "examples" && <Modal title="载入示例" close={close}><div className="ro
+\ ws-list">
+      {samples.map(sample => <button key={sample.title} type="button" className="list-row" o
+\ nClick={() => {
+        const data = { ...matrices, A:clone(sample.A), b:sample.b ? clone(sample.b) : resize
+\ (matrices.b,sample.A.length,1) };
+        if (sample.B) data.B = clone(sample.B);
+        choose(sample.op,data); notify("已载入示例");
+      }}><OpIcon op={sample.op} /><span><strong>{sample.title}</strong><small>{sample.note}<
+\ /small></span><Icon name="chevRight" /></button>)}
+    </div></Modal>}
+    {dialog?.name === "copy" && <Modal title="复制计算结果" close={close}>
+      <TextArea aria-label="可复制的计算结果" readOnly value={dialog.text} autoFocus onFocus
+\ ={e => e.target.select()} />
+    </Modal>}
+    {dialog?.name === "clear-history" && <Modal title="清空计算历史" close={close}>
+      <p>将删除此浏览器保存的 {history.length} 条计算记录。</p>
+      <div className="dialog-actions"><Button onClick={close}>保留</Button><Button kind="dankotomino线性代数计算器 V1.0.6                                                       第 47 页
+--------------------------------------------------------------------------------------------
+  .ocr-layout { grid-template-columns: 1fr; gap: 10px; }
+  .cover-gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  .crop-stage img { max-height: 148px; }
+  .preview-wrap { min-height: 76px; }
+}
+@media (max-width:365px) {
+  .topbar-inner { gap: 5px; padding-inline: 10px; }
+  .kotomi-avatar { width: 28px; height: 28px; }
+  .brand { gap: 4px; }
+  .top-tabs.glass-surface { min-width: 124px; }
+  .page-tabs button { padding-inline: 4px; }
+  .page-tabs svg { display: none; }
+  .brand small { font-size: 8px; }
+  .dialog-footer .dialog-actions { gap: 6px; }
+  .dialog-footer .el-button { padding-inline: 10px; }
+  .keypad-head { gap: 4px; }
+  .keypad-head .el-button.is-text, .keypad-head .el-button--primary { padding-inline: 7px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  *, *:before, *:after { scroll-behavior: auto !important; transition: none !important; anim
+\ ation-duration: .001ms !important; }
+}
+/* ===== 文件：dist/js/icons.js ===== */
+const drawings = {
+ layout:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m0-10h12"/>',
+ scan:'<path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a
+\ 2 2 0 0 1-2 2h-3M3 12h18"/>',
+ clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+ shield:'<path d="M12 3l8 3v5c0 5-3 8-8 10-5-2-8-5-8-10V6l8-3z"/><path d="m8.5 12 2.5 2.5 4.
+\ 5-5"/>',
+ help:'<circle cx="12" cy="12" r="9"/><path d="M9.4 9a2.65 2.65 0 1 1 4.5 2c-1.1.8-1.9 1.2-1
+\ .9 2.6m0 3h.01"/>',
+ menu:'<path d="M3 6h18M3 12h18M3 18h18"/>',
+ chevRight:'<path d="m9 6 6 6-6 6"/>',chevDown:'<path d="m6 9 6 6 6-6"/>',
+ book:'<path d="M3 5c4-1 6-1 9 1 3-2 5-2 9-1v13c-4-1-6-1-9 1-3-2-5-2-9-1zM12 6v13"/>',
+ upload:'<path d="M12 16V4m-4 4 4-4 4 4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
+ grid:'<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h18M3 15h18M9 3v18m6-18
+\ v18"/>',
+ text:'<path d="M4 7V5h16v2m-8-2v14m-4 0h8"/>',
+ info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9h.01"/>',
+ play:'<path d="m7 4 13 8-13 8z" fill="currentColor" stroke-width="0"/>',
+ eraser:'<path d="M4 13 14 3l7 7-10 10H8l-4-4a2 2 0 0 1 0-3zM9 9l7 7m-5 4h10"/>',
+ result:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h2m4 0h2m-8 4h
+\ 2m4 0h2"/>',
+ copy:'<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 8V5a2 2 0 0 0-2-2H5a2 2
+\  0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>',
+ layers:'<path d="m12 3 9 5-9 5-9-5 9-5zm-9 9 9 5 9-5m-18 4 9 5 9-5"/>',
+ trash:'<path d="M3 6h18M8 6V4h8v2m-11 0 1 14h12l1-14m-9 4v6m4-6v6"/>',
+ close:'<path d="m6 6 12 12M18 6 6 18"/>',
+ more:'<circle cx="5" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill=kotomino线性代数计算器 V1.0.6                                                       第 48 页
+--------------------------------------------------------------------------------------------
+\ "currentColor"/><circle cx="19" cy="12" r="1" fill="currentColor"/>',
+ check:'<path d="m4 12 5 5 11-11"/>',crop:'<path d="M6 3v13a2 2 0 0 0 2 2h13M3 6h13a2 2 0 0 
+\ 1 2 2v13"/>',
+ image:'<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.6"/><pat
+\ h d="m3 17 5-5 4 4 4-6 5 7"/>',
+ restore:'<path d="M3 5v5h5M3 10a9 9 0 1 1 1 8M12 7v5l3 2"/>', keyboard:'<rect x="2" y="5" w
+\ idth="20" height="14" rx="2"/><path d="M6 9h.01m4 0h.01m4 0h.01m4 0h.01M6 12h.01m4 0h.01m4
+\  0h.01m4 0h.01M7 15h10"/>'
+};
+export function icon(k){
+  return '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" str
+\ oke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">'+(d
+\ rawings[k]||"")+'</svg>';
+}
+<!-- ===== 文件：dist/mark.svg ===== -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none"><defs><linearGradien
+\ t id="a" x1="7" y1="2" x2="43" y2="44" gradientUnits="userSpaceOnUse"><stop stop-color="#6
+\ B9DB9"/><stop offset="1" stop-color="#3E6D94"/></linearGradient></defs><rect x="1" y="1" w
+\ idth="46" height="46" rx="13" fill="url(#a)" stroke="#56819B"/><path d="M16 12h-4v24h4m16-
+\ 24h4v24h-4" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/
+\ ><g transform="translate(24 24)" fill="#FFDCE3"><path d="M0-1c-5-4-3-8 0-6 3-2 5 2 0 6Zm1 
+\ 0c3-5 7-4 7-1 3 2-1 6-7 1Zm0 1c6 0 7 4 4 6-2 3-6-1-4-6ZM0 1c2 5-2 8-4 5-3-2-1-6 4-5Zm-1-1c
+\ -5 4-9 0-6-2 0-3 4-4 6 2Z"/><circle r="1" fill="#FFF9F3"/></g></svg>
+/* ===== 文件：scripts/build.mjs ===== */
+import { existsSync } from "node:fs";
+import { copyFile, readFile } from "node:fs/promises";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+
+const project = fileURLToPath(new URL("../", import.meta.url));
+const theme = new URL("./theme-build.mjs", import.meta.url);
+const themed = existsSync(theme);
+if (themed) await import(theme.href);
+
+await copyFile(new URL("../node_modules/katex/LICENSE", import.meta.url), new URL("../dist/l
+\ icenses/katex.txt", import.meta.url));
+
+await build({
+  absWorkingDir: project,
+  entryPoints: {
+    workspace: "src/workspace.jsx",
+    "spectrum-math": "src/spectrum-math.mjs"
+  },
+  outdir: "dist/js",
+  bundle: true,
+  format: "esm",
+  jsx: "automatic",
+  target: ["safari16.4", "chrome110", "firefox114"],
+  loader: { ".woff2": "dataurl" },kotomino线性代数计算器 V1.0.6                                                       第 49 页
+--------------------------------------------------------------------------------------------
+  plugins: [{
+    name: "katex-offline-fonts",
+    setup(build) {
+      build.onLoad({ filter: /katex[\\/]dist[\\/]katex\.min\.css$/ }, async ({path}) => ({
+        contents: (await readFile(path, "utf8")).replace(/,url\([^)]*\.(?:woff|ttf)\)\s*form
+\ at\([^)]*\)/g, ""),
+        loader: "css",
+        resolveDir: dirname(path)
+      }));
+    }
+  }],
+  alias: { "app-effects": themed ? "./src/effects.clannad.jsx" : "./src/effects.jsx" },
+  minify: true,
+  legalComments: "eof",
+  define: { "process.env.NODE_ENV": '"production"', __CLANNAD_THEME__: String(themed) },
+  logLevel: "info"
+});
+/* ===== 文件：scripts/serve.mjs ===== */
+import http from "node:http";
+import path from "node:path";
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const root=fileURLToPath(new URL("../dist/",import.meta.url));
+const mime={".html":"text/html; charset=utf-8",".css":"text/css; charset=utf-8",".js":"appli
+\ cation/javascript; charset=utf-8",".svg":"image/svg+xml",".png":"image/png",".webp":"image
+\ /webp",".wasm":"application/wasm",".gz":"application/octet-stream",".txt":"text/plain; cha
+\ rset=utf-8",".zip":"application/zip"};
+const port=Number(process.env.PORT||4173);
+http.createServer((req,res)=>{
+  try {
+    if(req.method!=="GET"&&req.method!=="HEAD"){res.writeHead(405,{Allow:"GET, HEAD"});retur
+\ n res.end();}
+    const requestPath=decodeURIComponent(new URL(req.url,"http://localhost").pathname);
+    const file=path.resolve(root,"."+(requestPath==="/"?"/index.html":requestPath));
+    if(!file.startsWith(root)||!fs.statSync(file,{throwIfNoEntry:false})?.isFile()){res.writ
+\ eHead(404);return res.end();}
+    res.writeHead(200,{"Content-Type":mime[path.extname(file)]||"application/octet-stream","
+\ X-Content-Type-Options":"nosniff"});
+    if(req.method==="HEAD")return res.end();
+    fs.createReadStream(file).on("error",()=>res.destroy()).pipe(res);
+  }catch{res.writeHead(400);res.end();}
+}).listen(port,"127.0.0.1",()=>console.log("kotomino线性代数计算器已就绪  http://127.0.0.1:"
+\ +port));
+/* ===== 文件：src/effects.jsx ===== */
+export function GlassSurface({ children, className, width, height, borderRadius }) {
+  return <div className={`glass-surface glass-surface--native ${className}`} style={{ width,
+\  height, borderRadius }}>
+    <div className="glass-surface__content">{children}</div>
+  </div>;kotomino线性代数计算器 V1.0.6                                                       第 50 页
+--------------------------------------------------------------------------------------------
+}
+
+export function Scalar({ value }) {
+  return <strong className={`scalar${value.length > 9 ? " long" : ""}`}>{value}</strong>;
+}
+/* ===== 文件：src/spectrum-math.mjs ===== */
+import "katex/dist/katex.min.css";
+
+export { renderToString } from "katex";
+/* ===== 文件：src/keypad.jsx ===== */
+import { useLayoutEffect, useRef } from "react";
+import { createPortal } from "react-dom";
+import { Button } from "./ui.jsx";
+
+const keys = ["7", "8", "9", "Backspace", "4", "5", "6", "-", "1", "2", "3", "/", "0", ".", 
+\ "e", "+"];
+const captions = { Backspace: "⌫", "-": "−" };
+const names = { Backspace: "退格", "-": "负号", "/": "分数线", ".": "小数点", e: "科学计数法
+\  e", "+": "加号" };
+
+export function MatrixKeypad({ cell, field, title, value, onKey, onMove, clearCell, canGoBac
+\ k, canGoForward, systemKeyboard, calculate, close }) {
+  const tray = useRef(null);
+  useLayoutEffect(() => {
+    function keepCellVisible() {
+      const input = field.current;
+      if (!input || !tray.current) return;
+      const { top, bottom } = input.getBoundingClientRect();
+      const lowest = tray.current.getBoundingClientRect().top - 10;
+      const highest = (document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 
+\ 0) + 8;
+      if (bottom > lowest) window.scrollBy(0, bottom - lowest);
+      else if (top < highest) window.scrollBy(0, top - highest);
+    }
+    keepCellVisible();
+    window.addEventListener("resize", keepCellVisible);
+    return () => window.removeEventListener("resize", keepCellVisible);
+  }, [cell, field]);
+
+  return createPortal(<section ref={tray} id="matrixKeypad" className="matrix-keypad" aria-l
+\ abel="矩阵数字键盘"
+    onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); close(); } }}>
+    <div className="keypad-head">
+      <div className="keypad-cell"><span>{title}</span><strong aria-live="polite">{value || 
+\ "空白"}</strong></div>
+      <Button kind="icon-button" symbol="eraser" aria-label="清空本格" title="清空本格" disa
+\ bled={!value} onClick={clearCell} />
+      <Button kind="text" onClick={systemKeyboard}>系统键盘</Button>
+      <Button kind="soft" data-close-keypad onClick={close}>完成</Button>
+    </div>kotomino线性代数计算器 V1.0.6                                                       第 51 页
+--------------------------------------------------------------------------------------------
+    <div className="keypad-keys" onPointerDown={e => e.preventDefault()}>
+      {keys.map(key => <button type="button" className="keypad-key" key={key} aria-label={na
+\ mes[key] || key}
+        data-operator={Object.hasOwn(names, key) || undefined} onClick={() => onKey(key)}>{c
+\ aptions[key] || key}</button>)}
+    </div>
+    <div className="keypad-move">
+      <Button disabled={!canGoBack} onClick={() => onMove(-1)}>上一格</Button>
+      <Button kind="soft" disabled={!canGoForward} onClick={() => onMove(1)}>下一格</Button>
+      <Button kind="primary" symbol="play" onClick={calculate}>计算</Button>
+    </div>
+  </section>, document.body);
+}
+/* ===== 文件：src/ui.jsx ===== */
+import { useEffect, useRef } from "react";
+import { icon } from "../dist/js/icons.js";
+import "element-plus/theme-chalk/base.css";
+import "element-plus/theme-chalk/el-button.css";
+import "element-plus/theme-chalk/el-select.css";
+import "element-plus/theme-chalk/el-input.css";
+import "element-plus/theme-chalk/el-tag.css";
+import "element-plus/theme-chalk/el-card.css";
+import "element-plus/theme-chalk/el-alert.css";
+import "element-plus/theme-chalk/el-dialog.css";
+
+const added = {
+  calculator: '<rect x="4.5" y="3" width="15" height="18" rx="3"/><path d="M8 8h8M8 12h1m6 0
+\ h1m-8 4h1m6 0h1"/>',
+  sliders: '<path d="M3 6h18M3 12h18M3 18h18"/><circle cx="8" cy="6" r="2.2" fill="white"/><
+\ circle cx="16" cy="12" r="2.2" fill="white"/><circle cx="9" cy="18" r="2.2" fill="white"/>
+\ ',
+  activity: '<path d="M3 12h4l2.5-7 4 14L16 12h5"/>',
+  fraction: '<path d="M6 18 18 6M7 6h.02M17 18h.02" stroke-width="2.5"/>',
+  frame: '<path d="M7 3H4v18h3m10-18h3v18h-3"/><path d="M9 8h.01m6 0h.01M9 12h.01m6 0h.01M9 
+\ 16h.01m6 0h.01" stroke-width="2.5"/>'
+};
+export function Icon({ name, className = "" }) {
+  const custom = added[name];
+  const html = custom
+    ? '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke
+\ ="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">' + cus
+\ tom + '</svg>'
+    : icon(name);
+  return <span className={"icon " + className} aria-hidden="true" dangerouslySetInnerHTML={{
+\  __html: html }} />;
+}
+const buttonTypes = {
+  neutral: "",
+  primary: "el-button--primary",
+  soft: "el-button--primary is-plain",kotomino线性代数计算器 V1.0.6                                                       第 52 页
+--------------------------------------------------------------------------------------------
+  text: "is-text",
+  "icon-button": "is-circle icon-button",
+  danger: "el-button--danger is-plain"
+};
+
+export function Button({ children, symbol, className = "", kind = "neutral", disabled = fals
+\ e, ...props }) {
+  return <button type="button" disabled={disabled} {...props}
+    className={["el-button", buttonTypes[kind], disabled && "is-disabled", className].filter
+\ (Boolean).join(" ")}>
+    {symbol && <Icon name={symbol} className="el-icon" />}
+    {children && <span>{children}</span>}
+  </button>;
+}
+export function Select({ disabled = false, children, ...props }) {
+  return <span className="el-select compact-select">
+    <span className={"el-select__wrapper" + (disabled ? " is-disabled" : "")}>
+      <select disabled={disabled} {...props}>{children}</select>
+      <span className="el-select__suffix"><Icon name="chevDown" className="el-icon" /></span
+\ >
+    </span>
+  </span>;
+}
+export function TextArea(props) {
+  return <div className="el-textarea"><textarea className="el-textarea__inner" {...props} />
+\ </div>;
+}
+export function Tag({ children, className = "", kind = "info" }) {
+  return <span className={"el-tag el-tag--" + kind + " el-tag--light el-tag--small " + class
+\ Name}>
+    <span className="el-tag__content">{children}</span>
+  </span>;
+}
+export function Status({ children }) {
+  return <div className="el-alert el-alert--info is-light ocr-status" role="status">
+    <Icon name="info" className="el-alert__icon" />
+    <div className="el-alert__content">{children}</div>
+  </div>;
+}
+export function Modal({ title, close, wide, footer, children }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  return <dialog ref={ref} className={wide ? "wide" : ""} aria-labelledby="dialogTitle"
+    onCancel={e => { e.preventDefault(); close(); }}
+    onClick={e => { if (e.target === ref.current) close(); }}>
+    <div className="dialog-panel el-dialog">kotomino线性代数计算器 V1.0.6                                                       第 53 页
+--------------------------------------------------------------------------------------------
+      <header className="dialog-head el-dialog__header"><h2 id="dialogTitle" className="el-d
+\ ialog__title">{title}</h2>
+        <Button kind="icon-button" symbol="close" onClick={close} aria-label="关闭" />
+      </header>
+      <div className="dialog-body el-dialog__body">{children}</div>
+      {footer && <footer className="dialog-footer">{footer}</footer>}
+    </div>
+  </dialog>;
+}
+/* ===== 文件：src/workbench.mjs ===== */
+import { LIMIT, POWER_LIMIT, operations, parseText, validateGrid } from "../dist/js/math.js"
+\ ;
+
+export const augmentedTarget = "augmented";
+
+export function operationOptions(op, matrix, options) {
+  if (op === "cofactor") {
+    const clamp = (value, max) => Number.isInteger(value) ? Math.min(max, Math.max(1, value)
+\ ) : 1;
+    return { row: clamp(options?.row, matrix.length), column: clamp(options?.column, matrix[
+\ 0].length) };
+  }
+  if (op === "power") {
+    const exponent = options?.exponent;
+    return { exponent: Number.isInteger(exponent) && Math.abs(exponent) <= POWER_LIMIT ? exp
+\ onent : 2 };
+  }
+}
+
+export function editNumberText(value, start, end, key, limit) {
+  const deleting = key === "Backspace";
+  const from = deleting && start === end ? Math.max(0, start - 1) : start;
+  const insert = deleting ? "" : key;
+  const next = value.slice(0, from) + insert + value.slice(end);
+  return next.length <= limit ? { value: next, caret: from + insert.length } : { value, care
+\ t: end };
+}
+
+export function parseClipboardMatrix(text) {
+  const normalized = text.normalize("NFKC");
+  if (!/[\r\n\t,、;│|]|\d[^\S\r\n\t]+[+\-.−–\d]/.test(normalized)) return null;
+  return parseText(normalized);
+}
+
+export function splitAugmented(matrix) {
+  validateGrid(matrix, "增广矩阵", LIMIT + 1);
+  if (matrix[0].length < 2) throw Error("增广矩阵至少需要两列。请把常数列 b 放在最后。");
+  return { A: matrix.map(row => row.slice(0, -1)), b: matrix.map(row => row.slice(-1)) };
+}
+kotomino线性代数计算器 V1.0.6                                                       第 54 页
+--------------------------------------------------------------------------------------------
+function isDraftGrid(value, maxColumns) {
+  if (!Array.isArray(value) || !value.length || value.length > LIMIT) return false;
+  const columns = value[0]?.length;
+  return columns > 0 && columns <= maxColumns && value.every(row =>
+    Array.isArray(row) && row.length === columns && row.every(cell => typeof cell === "strin
+\ g" && cell.length <= 40));
+}
+
+export function readDraft(raw) {
+  try {
+    const draft = JSON.parse(raw);
+    if (!draft || !Object.hasOwn(operations, draft.op)) return null;
+    const { op, active, matrices, calculated } = draft;
+    if (!isDraftGrid(matrices?.A, LIMIT) || !isDraftGrid(matrices?.B, LIMIT) ||
+        !isDraftGrid(matrices?.b, 1) || matrices.A.length !== matrices.b.length) return null
+\ ;
+    const second = operations[op].second;
+    const options = operationOptions(op, matrices.A, draft.options);
+    return { op, active: second && second === active ? active : "A", matrices, calculated: c
+\ alculated === true, ...(options && {options}) };
+  } catch {
+    return null;
+  }
+}
+/* ===== 文件：src/scanner.jsx ===== */
+import { useEffect, useRef, useState } from "react";
+import { LIMIT, parseText, validateGrid } from "../dist/js/math.js";
+import { imageCanvas, recognizeCanvas } from "../dist/js/ocr.js";
+import { Button, Icon, Modal, Select, Status, TextArea } from "./ui.jsx";
+import { augmentedTarget } from "./workbench.mjs";
+
+const maxFileSize = 24 * 1024 * 1024;
+const example = new URL("../assets/example-matrix.png", import.meta.url).href;
+const initial = "正在读取图片…";
+let queue = Promise.resolve();
+
+export function Scanner({ file, close, pick, targets, active, label, apply }) {
+  const [sample, setSample] = useState(false);
+  const [source, setSource] = useState("");
+  const [target, setTarget] = useState(active);
+  const [values, setValues] = useState([]);
+  const [warnings, setWarnings] = useState([]);
+  const [crop, setCrop] = useState(null);
+  const [mode, setMode] = useState("loading");
+  const [status, setStatus] = useState(initial);
+  const [error, setError] = useState("");
+  const [draft, setDraft] = useState("");
+  const image = useRef(null), origin = useRef(null), generation = useRef(0);
+  const oversized = file && file.size > maxFileSize && !sample;
+kotomino线性代数计算器 V1.0.6                                                       第 55 页
+--------------------------------------------------------------------------------------------
+  useEffect(() => {
+    if (sample) { setSource(example); return; }
+    if (!file || file.size > maxFileSize) return;
+    const url = URL.createObjectURL(file);
+    setSource(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file, sample]);
+  useEffect(() => () => { generation.current++; }, []);
+
+  function fail(message) {
+    setMode("text");
+    setDraft("");
+    setStatus(message);
+  }
+  function run(selection, img = image.current) {
+    if (!img?.naturalWidth) return;
+    const id = ++generation.current;
+    const current = () => id === generation.current;
+    setMode("loading");
+    setValues([]);
+    setWarnings([]);
+    setError("");
+    setStatus("正在分析矩阵行列…");
+    queue = queue.catch(() => {}).then(async () => {
+      if (!current()) return;
+      try {
+        const record = await recognizeCanvas(imageCanvas(img, selection), (stage, progress) 
+\ => {
+          if (current()) setStatus(stage + (progress === null ? "…" : " " + progress + "%")
+\ );
+        }, targets.includes(augmentedTarget) ? LIMIT + 1 : LIMIT);
+        if (!current()) return;
+        const columns = Math.max(...record.values.map(r => r.length));
+        const ragged = record.values.some(r => r.length !== columns);
+        setValues(record.values);
+        setWarnings(record.warnings.map(([i, j]) => i + "," + j));
+        setMode("grid");
+        setStatus((record.fallback ? "已用字形匹配识别。 " : "") +
+          (ragged ? "各行列数不一致，可在文本中调整。" : "已识别 " + record.values.length + 
+\ " 行 " + columns + " 列。") +
+          (record.warnings.length ? " 请核对标黄单元格。" : " 请对照原图核对。"));
+      } catch (cause) {
+        if (current()) fail(cause.message || "识别失败，请重新框选或手动输入。");
+      }
+    });
+  }
+  function position(e) {
+    const bounds = e.currentTarget.getBoundingClientRect();
+    const clamp = value => Math.min(1, Math.max(0, value));
+    return { x: clamp((e.clientX - bounds.left) / bounds.width), y: clamp((e.clientY - boundkotomino线性代数计算器 V1.0.6                                                       第 56 页
+--------------------------------------------------------------------------------------------
+\ s.top) / bounds.height) };
+  }
+  function rectangle(e) {
+    const next = position(e), start = origin.current;
+    return { x: Math.min(next.x, start.x), y: Math.min(next.y, start.y), w: Math.abs(next.x 
+\ - start.x), h: Math.abs(next.y - start.y) };
+  }
+  function accept() {
+    try {
+      const maxColumns = target === augmentedTarget ? LIMIT + 1 : LIMIT;
+      const data = mode === "text" ? parseText(draft, maxColumns) : values;
+      validateGrid(data, "矩阵", maxColumns);
+      apply(target, data);
+    } catch (cause) { setError(cause.message); }
+  }
+  if (!source) return <Modal title="截图识别" close={close}>
+    <div className="upload-pad">
+      <Icon name="scan" />
+      <p>选择、拖入或粘贴一张含矩阵的截图。</p>
+      <Button kind="primary" symbol="upload" onClick={pick}>选择图片</Button>
+    </div>
+    {oversized && <p className="field-error" role="alert">图片超过 24 MB，请先裁剪或缩小。</
+\ p>}
+    <div className="dialog-actions"><Button symbol="image" onClick={() => setSample(true)}>
+\ 试用示例截图</Button></div>
+  </Modal>;
+  const columns = Math.max(1, ...values.map(r => r.length));
+  return <Modal title="识别并核对矩阵" close={close} wide footer={<>
+    {error && <p className="field-error" role="alert">{error}</p>}
+    <div className="dialog-actions">
+      <Button className="push-left" symbol="image" onClick={pick}>更换图片</Button>
+      <Button onClick={close}>取消</Button>
+      <Button kind="primary" symbol="check" disabled={mode === "loading"} onClick={accept}>
+\ 确认填入</Button>
+    </div>
+  </>}>
+    <div className="ocr-layout">
+      <section className="preview-pane">
+        <h3>原图</h3>
+        <p className="source-name">{sample ? "示例矩阵.png" : (file?.name || "剪贴板截图")}<
+\ /p>
+        <div className="preview-wrap"><div className="crop-stage"
+          onPointerDown={e => { if (e.button !== 0 || !image.current?.naturalWidth) return; 
+\ origin.current = position(e); e.currentTarget.setPointerCapture(e.pointerId); }}
+          onPointerMove={e => { if (origin.current) setCrop(rectangle(e)); }}
+          onPointerUp={e => {
+            if (!origin.current) return;
+            const rect = rectangle(e); origin.current = null;
+            const next = rect.w > .025 && rect.h > .025 ? rect : null;
+            setCrop(next);kotomino线性代数计算器 V1.0.6                                                       第 57 页
+--------------------------------------------------------------------------------------------
+            run(next);
+          }}
+          onPointerCancel={() => { origin.current = null; }}>
+          <img ref={image} src={source} alt="待识别的矩阵截图" draggable="false"
+            onLoad={e => run(null, e.currentTarget)}
+            onError={() => fail("此浏览器无法读取这张图片，可更换为 PNG、JPEG 或 WebP。")} /
+\ >
+          {crop && <div className="crop-rect" style={{ left: crop.x * 100 + "%", top: crop.y
+\  * 100 + "%", width: crop.w * 100 + "%", height: crop.h * 100 + "%" }} />}
+        </div></div>
+        <p className="small">框选单个矩阵，可提高识别准确率。</p>
+        <div className="crop-tools">
+          <Button kind="text" symbol="crop" onClick={() => run(crop)}>重新识别</Button>
+          <Button kind="text" onClick={() => { setCrop(null); run(null); }}>恢复全图</Button
+\ >
+        </div>
+      </section>
+      <section className="review-pane">
+        <div className="review-head"><h3>识别结果</h3><label className="small">填入
+          <Select aria-label="识别结果填入位置" value={target} onChange={e => { setTarget(e.
+\ target.value); setError(""); }}>
+            {targets.map(name => <option key={name} value={name}>{label(name)}</option>)}
+          </Select>
+        </label></div>
+        {target === augmentedTarget && <p className="small">最后一列填入向量 b，其余各列填入
+\ 矩阵 A。</p>}
+        <Status>{status}</Status>
+        {mode === "grid" && <>
+          <div className="matrix-stage review-grid">
+            <table className="matrix-editor" aria-label="识别结果" style={{ minWidth: 33 + c
+\ olumns * 51 }}>
+              <thead><tr><th scope="col" aria-label="行号">#</th>
+                {Array.from({ length: columns }, (_, j) => <th scope="col" key={j}>{j + 1}</
+\ th>)}
+              </tr></thead>
+              <tbody>{values.map((row, i) => <tr key={i}><th scope="row">{i + 1}</th>
+                {Array.from({ length: columns }, (_, j) => {
+                  if (j >= row.length) return <td className="review-missing" key={j}>–</td>
+\ ;
+                  const id = i + "," + j;
+                  return <td className={warnings.includes(id) ? "uncertain" : undefined} key
+\ ={j}><input
+                    type="text" autoComplete="off" spellCheck={false} maxLength={40} value={
+\ row[j]}
+                    aria-label={"识别矩阵 第 " + (i + 1) + " 行第 " + (j + 1) + " 列"}
+                    onFocus={e => e.target.select()}
+                    onChange={e => {
+                      const value = e.target.value;
+                      setValues(old => old.map((r, ri) => ri === i ? r.map((v, ci) => ci ===
+\  j ? value : v) : r));kotomino线性代数计算器 V1.0.6                                                       第 58 页
+--------------------------------------------------------------------------------------------
+                      setWarnings(old => old.filter(key => key !== id));
+                      setError("");
+                    }} /></td>;
+                })}
+              </tr>)}</tbody>
+            </table>
+          </div>
+          <Button kind="text" symbol="text" onClick={() => {
+            setDraft(values.map(row => row.join("\t")).join("\n")); setMode("text");
+          }}>按文本编辑行列</Button>
+        </>}
+        {mode === "text" && <TextArea aria-label="识别结果文本" spellCheck={false}
+          value={draft} onChange={e => { setDraft(e.target.value); setError(""); }}
+          placeholder="每行一行，空格分列" />}
+      </section>
+    </div>
+  </Modal>;
+}
+/* ===== 文件：src/spectrum.jsx ===== */
+import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } fro
+\ m "react";
+import { createPortal } from "react-dom";
+import { asText } from "../dist/js/math.js";
+import { Button, Icon } from "./ui.jsx";
+
+const matrixTex = rows => "\\begin{pmatrix}" + rows.map(row => row.map(entry => entry.tex).j
+\ oin("&")).join("\\\\") + "\\end{pmatrix}";
+const vectorTex = entries => matrixTex(entries.map(entry => [entry]));
+const names = [["result", "结果", "result"], ["steps", "推导", "layers"], ["diagram", "图解"
+\ , "grid"]];
+const colors = ["#6950bf", "#007b78"];
+const mobileQuery = window.matchMedia("(max-width: 740px)");
+function subscribeToMobile(onChange) {
+  mobileQuery.addEventListener("change", onChange);
+  return () => mobileQuery.removeEventListener("change", onChange);
+}
+const isMobile = () => mobileQuery.matches;
+const FormulaRenderer = createContext(null);
+let mathRequest, loadedMath;
+
+function loadMath() {
+  if (!mathRequest) {
+    const stylesheet = document.createElement("link");
+    stylesheet.rel = "stylesheet";
+    stylesheet.href = new URL("./spectrum-math.css", import.meta.url).href;
+    const ready = new Promise((resolve, reject) => {
+      stylesheet.onload = resolve;
+      stylesheet.onerror = reject;
+    });
+    document.head.append(stylesheet);kotomino线性代数计算器 V1.0.6                                                       第 59 页
+--------------------------------------------------------------------------------------------
+    // Resolve against the built workbench so the same files load in Android's asset WebView
+\ .
+    const script = new URL("./spectrum-math.js", import.meta.url).href;
+    mathRequest = Promise.all([import(script), ready]).then(([renderer]) => {
+      loadedMath = renderer;
+      return renderer;
+    }).catch(error => {
+      stylesheet.remove();
+      mathRequest = undefined;
+      throw error;
+    });
+  }
+  return mathRequest;
+}
+
+function Formula({ tex }) {
+  const { renderToString } = useContext(FormulaRenderer);
+  const html = useMemo(() => renderToString(tex, { throwOnError: false, trust: false }), [re
+\ nderToString, tex]);
+  return <div className="spectrum-formula" dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+function EigenCard({ root, index }) {
+  return <article className="eigen-card" style={{ "--eigen-color": colors[index] }}>
+    <h3>{root.multiplicity === 2 ? "二重特征值" : "特征值 " + (index + 1)}</h3>
+    <Formula tex={"\\lambda = " + root.value.tex} />
+    <p>特征空间基 · 维数 {root.vectors.length}</p>
+    <Formula tex={"\\left\\{" + root.vectors.map(vectorTex).join(",\\;") + "\\right\\}"} />
+  </article>;
+}
+
+function SpectrumResult({ data }) {
+  const check = data.diagonalization;
+  return <>
+    <div className="spectrum-summary">
+      <h3>{data.value}</h3>
+      <p>{data.detail}</p>
+    </div>
+    <div className="spectrum-eigen-grid">{data.roots.map((root, i) => <EigenCard key={i} roo
+\ t={root} index={i} />)}</div>
+    {check && <div className="spectrum-factor">
+      <div className="spectrum-factor-title"><h3>对角化矩阵</h3>{check.verified && <span><Ic
+\ on name="check" />AP = PD</span>}</div>
+      <div className="spectrum-eigen-grid">
+        <Formula tex={"P = " + matrixTex(check.P)} />
+        <Formula tex={"D = " + matrixTex(check.D)} />
+      </div>
+    </div>}
+  </>;
+}kotomino线性代数计算器 V1.0.6                                                       第 60 页
+--------------------------------------------------------------------------------------------
+
+function SpectrumSteps({ data }) {
+  const check = data.diagonalization;
+  return <ol className="spectrum-steps">
+    <li><h3>写出特征多项式</h3>
+      <Formula tex={"p(\\lambda)=\\det(\\lambda I-A)=" + data.polynomial.tex} />
+      <Formula tex={"\\operatorname{tr}(A)=" + data.trace.tex + ",\\quad \\det(A)=" + data.d
+\ eterminant.tex} />
+    </li>
+    <li><h3>求根并求特征空间</h3>
+      <Formula tex={"\\Delta=\\operatorname{tr}(A)^2-4\\det(A)=" + data.discriminant.tex} />
+      <Formula tex={"\\lambda=\\frac{\\operatorname{tr}(A)\\pm\\sqrt{\\Delta}}{2}"} />
+      <p>将每个根代入齐次方程 (A − λI)v = 0，得到相应的特征空间。</p>
+      {data.roots.map(({value, vectors, shifted}, i) => <div className="spectrum-step-root" 
+\ key={i}>
+        <Formula tex={"\\lambda=" + value.tex + ":\\quad A-\\lambda I=" + matrixTex(shifted)
+\ } />
+        <Formula tex={"\\ker(A-\\lambda I)=\\operatorname{span}\\left\\{" + vectors.map(vect
+\ orTex).join(",\\;") + "\\right\\}"} />
+      </div>)}
+    </li>
+    <li><h3>{check ? "验算 AP = PD" : "判断是否可以对角化"}</h3>
+      {check ? <>
+        <p>把特征向量按列排成 P，再按同一顺序将对应特征值放在 D 的对角线上。</p>
+        <Formula tex={"AP=" + matrixTex(check.AP)} />
+        <Formula tex={"PD=" + matrixTex(check.PD)} />
+        {check.verified && <p className="spectrum-verified"><Icon name="check" />对应元素精
+\ 确相等，故 P⁻¹AP = D。</p>}
+      </> : <p>{data.detail}</p>}
+    </li>
+  </ol>;
+}
+
+const unit = [[0,0],[1,0],[1,1],[0,1]];
+const gridLines = [-2,-1,0,1,2].flatMap(i => [[[-2,i],[2,i]],[[i,-2],[i,2]]]);
+
+function SpectrumDiagram({ data, progress, setProgress }) {
+  const t = progress / 100;
+  const [[a,b],[c,d]] = data.graph.matrix;
+  const scale = Math.max(1, Math.abs(a)+Math.abs(b), Math.abs(c)+Math.abs(d));
+  // Use the same coordinate scale at both ends of the interpolation.
+  const project = ([x,y]) => [165 + 86 * x, 124 - 86 * y];
+  const transform = ([x,y]) => [x * (1-t) / scale + t * (a/scale*x + b/scale*y), y * (1-t) /
+\  scale + t * (c/scale*x + d/scale*y)];
+  const polygon = points => points.map(point => project(point).join(",")).join(" ");
+  function line(ends, props) {
+    const [[x1,y1],[x2,y2]] = ends.map(project);
+    return <line x1={x1} x2={x2} y1={y1} y2={y2} {...props} />;
+  }
+  return <div className="spectrum-graph">kotomino线性代数计算器 V1.0.6                                                       第 61 页
+--------------------------------------------------------------------------------------------
+    <figure>
+      <svg viewBox="0 0 330 248" role="img" aria-label="单位方格经矩阵变换后的形状，以及实特
+\ 征方向">
+        {gridLines.map((ends, i) => line(ends.map(transform), {key:i, className:"graph-warp-
+\ grid"}))}
+        {line([[-1.85,0],[1.85,0]], {className:"graph-axis"})}
+        {line([[0,-1.35],[0,1.35]], {className:"graph-axis"})}
+        <polygon points={polygon(unit.map(point => point.map(n => n / scale)))} className="g
+\ raph-unit" />
+        <polygon points={polygon(unit.map(transform))} className="graph-image" />
+        {data.graph.directions.map(([x,y], i) => {
+          const length = Math.hypot(x,y);
+          if (!Number.isFinite(length) || length === 0) return null;
+          const u = 2*x/length, v = 2*y/length;
+          return line([[-u,-v],[u,v]], {key:i, className:"graph-eigen", stroke:colors[i]});
+        })}
+        {unit.map((point, i) => {
+          const [cx,cy] = project(transform(point));
+          return <circle key={i} cx={cx} cy={cy} r="3" fill="#6a57b2" />;
+        })}
+      </svg>
+      <figcaption><span className="graph-legend graph-legend-unit">原单位方格</span><span cl
+\ assName="graph-legend graph-legend-image">变换后的方格</span>
+        {data.graph.directions.length > 0 && <span className="graph-legend graph-legend-dire
+\ ction">实特征方向</span>}</figcaption>
+    </figure>
+    <label className="spectrum-scrub" htmlFor="spectrum-progress"><span>变换进度</span><outp
+\ ut>{progress}%</output></label>
+    <input type="range" id="spectrum-progress" min={0} max={100} step={1} value={progress} o
+\ nChange={event => setProgress(Number(event.target.value))} />
+    {data.graph.note && <p>{data.graph.note}</p>}
+    <Formula tex={"\\det(A)=" + data.determinant.tex} />
+    <p>行列式的绝对值是面积倍率。最终面积为零时，图形退化成线段或点。</p>
+  </div>;
+}
+
+export function SpectrumPanel({ panelRef, data, copy, back }) {
+  const [tab, setTab] = useState(0);
+  const [progress, setProgress] = useState(100);
+  const [renderer, setRenderer] = useState(loadedMath);
+  const mobile = useSyncExternalStore(subscribeToMobile, isMobile);
+  const [id] = names[tab];
+  useEffect(() => {
+    let active = true;
+    loadMath().then(
+      math => { if (active) setRenderer(math); },
+      () => { if (active) setRenderer(null); }
+    );
+    return () => { active = false; };
+  }, []);kotomino线性代数计算器 V1.0.6                                                       第 62 页
+--------------------------------------------------------------------------------------------
+  function select(index) {
+    setTab(index);
+    if (mobile) panelRef.current.scrollIntoView({block:"start"});
+  }
+  function navigate(event) {
+    const keys = {ArrowRight:(tab+1)%3, ArrowLeft:(tab+2)%3, Home:0, End:2};
+    if (!Object.hasOwn(keys, event.key)) return;
+    event.preventDefault();
+    select(keys[event.key]);
+    event.currentTarget.querySelectorAll("[role=tab]")[keys[event.key]].focus({preventScroll
+\ :true});
+  }
+  const tabs = <div className={"spectrum-tabs" + (mobile ? " spectrum-mobile-tabs" : "")} ro
+\ le="tablist" aria-label="特征分析视图" onKeyDown={navigate}>
+      {names.map(([tabId, title, icon], i) => <button type="button" key={tabId} role="tab" i
+\ d={"spectrum-tab-" + tabId}
+        tabIndex={i === tab ? 0 : -1} aria-selected={i === tab} aria-controls="spectrum-view
+\ " onClick={() => select(i)}><Icon name={icon} />{title}</button>)}
+  </div>;
+  return <section ref={panelRef} tabIndex={-1} className="el-card panel result-panel spectru
+\ m-panel" aria-labelledby="resultHeading">
+    <header className="panel-head el-card__header"><h2 id="resultHeading">特征分析</h2>
+      <div className="result-actions"><Button kind="text" className="back-to-input" onClick=
+\ {back}>返回输入</Button>
+        <Button kind="text" symbol="copy" onClick={copy}>复制</Button></div>
+    </header>
+    {mobile ? createPortal(tabs, document.body) : tabs}
+    <div className="spectrum-view" id="spectrum-view" role="tabpanel" tabIndex={0} aria-labe
+\ lledby={"spectrum-tab-" + id} key={id}>
+      {renderer ? <FormulaRenderer.Provider value={renderer}>
+        {tab === 0 ? <SpectrumResult data={data} /> : tab === 1 ? <SpectrumSteps data={data}
+\  />
+          : <SpectrumDiagram data={data} progress={progress} setProgress={setProgress} />}
+      </FormulaRenderer.Provider> : renderer === null
+        ? <><p role="status">公式资源加载失败，以下为文本结果。</p><pre className="spectrum-
+\ formula">{asText("eigen2", data)}</pre></>
+        : <p role="status">正在加载数学公式…</p>}
+    </div>
+  </section>;
+}
+/* ===== 文件：tests/math.test.mjs ===== */
+import test from "node:test";
+import assert from "node:assert/strict";
+import {asText, calculate as calc, number, parseText, validateGrid} from "../dist/js/math.js
+\ ";
+
+const values = entries => entries.map(entry => entry.text);
+
+test("二阶特征分析精确生成特征多项式、特征空间与 AP = PD", () => {
+  const result = calc("eigen2", [[2, 1], [0, 1]]);kotomino线性代数计算器 V1.0.6                                                       第 63 页
+--------------------------------------------------------------------------------------------
+  assert.equal(result.polynomial.text, "λ²-3λ+2");
+  assert.deepEqual(result.roots.map(root => root.value.text), ["2", "1"]);
+  assert.deepEqual(result.roots.map(root => values(root.vectors[0])), [["1", "0"], ["1", "-1
+\ "]]);
+  assert.deepEqual(result.roots.map(root => root.shifted.map(values)), [[["0", "1"], ["0", "
+\ -1"]], [["1", "1"], ["0", "0"]]]);
+  const {P, D, AP, PD, verified} = result.diagonalization;
+  assert.deepEqual(P.map(values), [["1", "1"], ["0", "-1"]]);
+  assert.deepEqual(D.map(values), [["2", "0"], ["0", "1"]]);
+  assert.deepEqual(AP.map(values), [["2", "1"], ["0", "-1"]]);
+  assert.deepEqual(AP, PD);
+  assert.equal(verified, true);
+  assert.match(asText("eigen2", result), /AP =\n2\t1\n0\t-1\nPD =\n2\t1\n0\t-1\nAP = PD/);
+  assert.throws(() => calc("eigen2", [[1, 2, 3], [4, 5, 6]]), /2 × 2/);
+});
+
+test("二阶特征分析保留分数、根式和复数", () => {
+  const cases = [
+    {A: [[0, "1/2"], ["1/8", 0]], roots: ["1/4", "-1/4"], polynomial: "λ²-1/16"},
+    {A: [[0, 2], [1, 0]], roots: ["√(2)", "-√(2)"], polynomial: "λ²-2"},
+    {A: [[0, -1], [1, 0]], roots: ["i", "-i"], polynomial: "λ²+1"},
+    {A: [[0, -2], [1, 0]], roots: ["i√(2)", "-i√(2)"], polynomial: "λ²+2"}
+  ];
+  for (const {A, roots, polynomial} of cases) {
+    const result = calc("eigen2", A);
+    assert.deepEqual(result.roots.map(root => root.value.text), roots);
+    assert.equal(result.polynomial.text, polynomial);
+    assert.equal(result.diagonalization.verified, true);
+    assert.deepEqual(result.diagonalization.AP, result.diagonalization.PD);
+  }
+  const rotation = calc("eigen2", [[0, -1], [1, 0]]);
+  assert.equal(rotation.value, "可复对角化");
+  assert.deepEqual(rotation.graph.directions, []);
+});
+
+test("二阶特征分析用特征空间维数区分重根矩阵", () => {
+  const scalar = calc("eigen2", [[2, 0], [0, 2]]);
+  assert.equal(scalar.value, "可实对角化");
+  assert.equal(scalar.roots[0].multiplicity, 2);
+  assert.deepEqual(scalar.roots[0].vectors.map(values), [["1", "0"], ["0", "1"]]);
+  assert.equal(scalar.diagonalization.verified, true);
+  const jordan = calc("eigen2", [[2, 1], [0, 2]]);
+  assert.equal(jordan.value, "不可对角化");
+  assert.equal(jordan.roots[0].multiplicity, 2);
+  assert.deepEqual(jordan.roots[0].vectors.map(values), [["1", "0"]]);
+  assert.equal(jordan.diagonalization, null);
+});
+
+test("代数余子式使用指定行列和符号；一阶空子式取 1", () => {
+  const result = calc("cofactor", [["1/2", 2], ["3/4", 4]], undefined, {row: 1, column: 2});kotomino线性代数计算器 V1.0.6                                                       第 64 页
+--------------------------------------------------------------------------------------------
+  assert.equal(result.value, "-3/4");
+  assert.deepEqual(result.steps[0].matrix, [["3/4"]]);
+  assert.match(asText("cofactor", result), /^C₁,₂ = -3\/4/);
+  assert.equal(calc("cofactor", [[0]]).value, "1");
+  assert.throws(() => calc("cofactor", [[1]], undefined, {row: 2, column: 1}), /范围/);
+});
+
+test("伴随矩阵转置余子式，保留奇异矩阵的非零结果", () => {
+  const A = [[1,2],[3,6]];
+  const result = calc("adjugate", A);
+  assert.deepEqual(result.steps[0].matrix, [["6","-3"],["-2","1"]]);
+  assert.deepEqual(result.matrix, [["6","-2"],["-3","1"]]);
+  assert.deepEqual(calc("multiply", A, result.matrix).matrix, [["0","0"],["0","0"]]);
+  assert.deepEqual(calc("adjugate", [[0]]).matrix, [["1"]]);
+  assert.throws(() => calc("adjugate", [[1,2]]), /方阵/);
+});
+
+test("矩阵整数幂处理正幂、零次幂和负幂", () => {
+  const A = [["1/2",1],[0,"1/2"]];
+  const power = exponent => calc("power", A, undefined, {exponent});
+  assert.deepEqual(power(3).matrix, [["1/8","3/4"],["0","1/8"]]);
+  assert.deepEqual(power(0).matrix, [["1","0"],["0","1"]]);
+  assert.deepEqual(power(-2).matrix, [["4","-16"],["0","4"]]);
+  assert.match(asText("power", power(-2)), /^A\^\(-2\) =/);
+  assert.equal(calc("power", [[0]], undefined, {exponent: -1}).value, "负整数幂不存在");
+  assert.throws(() => power(17), /整数/);
+  assert.throws(() => power(0.5), /整数/);
+});
+
+test("克莱姆法则逐列替换并给出精确解，零行列式时不做除法", () => {
+  const A = [[2,1],[1,-1]], b = [["3/2"],["1/2"]];
+  const result = calc("cramer", A, b);
+  assert.deepEqual(result.expressions, ["x₁ = 2/3", "x₂ = 1/6"]);
+  assert.deepEqual(result.steps[1].matrix, [["3/2","1"],["1/2","-1"]]);
+  assert.deepEqual(result.steps[2].matrix, [["2","3/2"],["1","1/2"]]);
+  assert.equal(calc("cramer", [[1,2],[2,4]], [[3],[6]]).value, "克莱姆法则不适用");
+  assert.throws(() => calc("cramer", A, [[1]]), /向量 b/);
+});
+const A=[[2,1,0],[1,3,1],[0,1,2]];
+test("分数、小数和科学计数法保留精确值",()=>{
+  assert.deepEqual(number("−.125"),[-1n,8n]);assert.deepEqual(number("1.2e-2"),[3n,250n]);
+  assert.deepEqual(number("０．５／２"),[1n,4n]);
+  assert.equal(calc("add",[["0.1"]],[["0.2"]]).matrix[0][0],"3/10");
+});
+test("换行、电子表格和嵌套矩阵文本",()=>{
+  assert.deepEqual(parseText("[[1, -2], [3, 4]]"),[["1","-2"],["3","4"]]);
+  assert.deepEqual(parseText("1/2\t0；−1\t2"),[["1/2","0"],["-1","2"]]);
+  assert.throws(()=>parseText("1 2\n3"),/列数/);assert.throws(()=>parseText("3 x"),/第 2 列/
+\ );
+});kotomino线性代数计算器 V1.0.6                                                       第 65 页
+--------------------------------------------------------------------------------------------
+test("按位置报告空格、零分母和过大矩阵",()=>{
+  assert.throws(()=>validateGrid([[""]]),/第 1 行第 1 列/);assert.throws(()=>number("1/0"),/
+\ 分母/);
+  assert.throws(()=>number("1e100000"));assert.throws(()=>validateGrid([Array(9).fill("0")])
+\ ,/8/);
+});
+test("行列式含换行符号、奇异、小数与一阶",()=>{
+  assert.equal(calc("det",A).value,"8");assert.equal(calc("det",[[0,2],[3,4]]).value,"-6");
+  assert.equal(calc("det",[[0,0],[2,2]]).value,"0");assert.equal(calc("det",[["0.001"]]).val
+\ ue,"1/1000");
+  assert.throws(()=>calc("det",[[1,2,3]]),/方阵/);
+});
+test("高阶行列式与精确逆矩阵复合",()=>{
+  const m=[[0,2,1,1],[1,2,3,0],[0,0,-2,0],[1,0,0,0]],inv=calc("inverse",m).matrix;
+  assert.equal(calc("det",m).value,"4");
+  assert.deepEqual(calc("multiply",m,inv).matrix,[["1","0","0","0"],["0","1","0","0"],["0","
+\ 0","1","0"],["0","0","0","1"]]);
+});
+test("奇异矩阵不可逆",()=>assert.equal(calc("inverse",[[1,2],[2,4]]).value,"不可逆"));
+test("非方阵秩与行最简形",()=>{
+  assert.equal(calc("rank",[[0,1,2],[0,2,4]]).value,"1");
+  assert.deepEqual(calc("rref",[[0,2,4],[0,1,2]]).matrix,[["0","1","2"],["0","0","0"]]);
+  assert.equal(calc("rank",[[0,0],[0,0]]).value,"0");
+});
+test("矩阵加、减、乘、转置以及不兼容的维度",()=>{
+  assert.deepEqual(calc("subtract",[[1,2]],[[3,1]]).matrix,[["-2","1"]]);
+  assert.deepEqual(calc("multiply",[[1,2,3],[0,-1,2]],[[2,0],[1,3],[4,-1]]).matrix,[["16","3
+\ "],["7","-5"]]);
+  assert.deepEqual(calc("transpose",[[1,2]]).matrix,[["1"],["2"]]);
+  assert.throws(()=>calc("multiply",[[1,2]],[[1]]),/列数/);assert.throws(()=>calc("add",[[1,
+\ 2]],[[1]]));
+});
+test("唯一解与超定一致系统",()=>{
+  assert.deepEqual(calc("solve",[[2,1],[1,-1]],[[5],[1]]).expressions,["x₁ = 2","x₂ = 1"])
+\ ;
+  assert.deepEqual(calc("solve",[[1],[2]],[[3],[6]]).expressions,["x₁ = 3"]);
+});
+test("矛盾行与零方程",()=>{
+  assert.equal(calc("solve",[[1],[0]],[[0],[1]]).value,"无解");
+  assert.equal(calc("solve",[[0]],[[0]]).expressions[0],"x₁ = t₁");
+});
+test("自由变量与参数解",()=>{
+  assert.deepEqual(calc("solve",[[1,1,0],[0,1,1]],[[3],[4]]).expressions,["x₁ = -1 + t₁","
+\ x₂ = 4 − t₁","x₃ = t₁"]);
+  assert.deepEqual(calc("solve",[[0,2,4,0]],[[6]]).expressions,["x₁ = t₁","x₂ = 3 − 2·t
+\ ₂","x₃ = t₂","x₄ = t₃"]);
+});
+
+test("表格中显式的空单元格应提示原位置", () => {
+  for (const [text, position] of [kotomino线性代数计算器 V1.0.6                                                       第 66 页
+--------------------------------------------------------------------------------------------
+    ["\t2\n\t3", /第 1 行第 1 列为空/],
+    ["1\t2\t3\n4\t\t6", /第 2 行第 2 列为空/],
+    ["1, 2,\n3, 4,", /第 1 行第 3 列为空/],
+    ["1 2， ，4", /第 1 行第 3 列为空/]
+  ]) assert.throws(() => parseText(text), position);
+  assert.deepEqual(parseText(" 1 / 2\t−3\r\n 4\t 5\r\n"), [["1/2","-3"],["4","5"]]);
+  assert.throws(() => parseText("1/\n2"), /第 1 行第 1 列/);
+});
+
+test("零空间以精确分数给出每个自由变量的基向量", () => {
+  const A = [[1,2,0,-1],[0,0,2,1]];
+  const result = calc("nullspace", A);
+  assert.deepEqual(result.vectors, [["-2","1","0","0"],["1","0","-1/2","1"]]);
+  assert.match(asText("nullspace", result), /v₂ = \(1, 0, -1\/2, 1\)ᵀ/);
+});
+
+test("列空间按主元列号从原矩阵提取基，包括消元换行的情况", () => {
+  const result = calc("colspace", [[0,0,2],[3,6,1]]);
+  assert.deepEqual(result.vectors, [["0","3"],["2","1"]]);
+  assert.match(result.steps.at(-1).body, /第 1、3 列/);
+});
+
+test("零维空间的基为空，零矩阵的零空间基为标准基", () => {
+  for (const [op, A] of [["nullspace", [[1],[2]]], ["colspace", [[0,0],[0,0]]]]) {
+    const result = calc(op, A);
+    assert.deepEqual(result.vectors, []);
+    assert.match(asText(op, result), /维数 0\n基为空集 ∅/);
+  }
+  assert.deepEqual(calc("nullspace", [[0,0]]).vectors, [["1","0"],["0","1"]]);
+});
+
+test("矩形与边界尺寸矩阵满足秩与零度关系，零空间基代回均为零", () => {
+  for (const [rows, cols] of [[1,1],[1,8],[8,1],[3,7],[7,3],[8,8]]) {
+    const A = Array.from({length: rows}, (_, i) => Array.from({length: cols}, (_, j) => (i +
+\  2*j) % 3 - 1));
+    const kernel = calc("nullspace", A).vectors;
+    const image = calc("colspace", A).vectors;
+    assert.equal(cols, kernel.length + image.length);
+    assert.equal(image.length, Number(calc("rank", A).value));
+    if (kernel.length) assert.equal(Number(calc("rank", kernel).value), kernel.length);
+    if (image.length) assert.equal(Number(calc("rank", image).value), image.length);
+    for (const vector of kernel) {
+      assert.deepEqual(calc("multiply", A, vector.map(value => [value])).matrix, Array.from(
+\ {length: rows}, () => ["0"]));
+    }
+  }
+});
+
+test("粘贴的分数矩阵保留基础解系、原主元列与秩零度关系", () => {
+  const A = parseText("0\t0\t1 / 2\t-1/3\n1.5, 1.5, 0, 2.5e-1\n3 3 0.5 1/6");kotomino线性代数计算器 V1.0.6                                                       第 67 页
+--------------------------------------------------------------------------------------------
+  const kernel = calc("nullspace", A);
+  const image = calc("colspace", A);
+  const rank = Number(calc("rank", A).value);
+
+  assert.deepEqual(kernel.vectors, [["-1", "1", "0", "0"], ["-1/6", "0", "2/3", "1"]]);
+  assert.deepEqual(image.vectors, [["0", "3/2", "3"], ["1/2", "0", "1/2"]]);
+  assert.equal(image.vectors.length, rank);
+  assert.equal(rank + kernel.vectors.length, A[0].length);
+  for (const vector of kernel.vectors) {
+    assert.deepEqual(calc("multiply", A, vector.map(value => [value])).matrix, [["0"], ["0"]
+\ , ["0"]]);
+  }
+});
+/* ===== 文件：tests/ocr.test.mjs ===== */
+import test from "node:test";
+import assert from "node:assert/strict";
+import {segment} from "../dist/js/ocr.js";
+
+const glyph={
+  "0":["111","101","101","101","111"], "1":["010","110","010","010","111"],
+  "2":["111","001","111","100","111"],"3":["111","001","111","001","111"],
+  "4":["101","101","111","001","001"],"5":["111","100","111","001","111"],
+  "7":["111","001","010","010","010"],"-":["000","000","111","000","000"],
+  ".":["000","000","000","000","010"]
+};
+function screenshot(grid,dark=false,maxColumns){
+  const w=20+100*grid[0].length,h=90,rgba=new Uint8ClampedArray(w*h*4).fill(dark?16:255);
+  for(let i=3;i<rgba.length;i+=4)rgba[i]=255;
+  const put=(x,y)=>{const i=4*(y*w+x);rgba[i]=rgba[i+1]=rgba[i+2]=dark?245:15;};
+  grid.forEach((row,i)=>row.forEach((str,j)=>{
+    let left=55+j*100-str.length*6;
+    for(const ch of str){
+      glyph[ch].forEach((r,y)=>[...r].forEach((v,x)=>{if(v==="1")for(let b=0;b<3;b++)for(let
+\  a=0;a<3;a++)put(left+3*x+a,14+i*38+y*3+b);}));
+      left+=13;
+    }
+  }));
+  return segment(rgba,w,h,maxColumns);
+}
+for(const dark of [false,true])test((dark?"深色":"浅色")+"截图能将小数点和负号归入正确单元格
+\ ",()=>{
+  const s=screenshot([["12","-3.5"],["0.75","4"]],dark);
+  assert.deepEqual(s.grid.map(r=>r.length),[2,2]);assert.equal(s.grid[0][1].parts.length,4);
+\ assert.equal(s.grid[1][0].parts.length,4);
+});
+test("无数字时明确要求重新框选",()=>assert.throws(()=>segment(new Uint8ClampedArray(80*30*4)
+\ .fill(255),80,30),/数字/));
+
+test("识别增广矩阵时多读一列", () => {
+  const row = ["1", "0", "0", "0", "0", "0", "0", "0", "2"];kotomino线性代数计算器 V1.0.6                                                       第 68 页
+--------------------------------------------------------------------------------------------
+  assert.throws(() => screenshot([row]), /8 列/);
+  assert.equal(screenshot([row], false, 9).grid[0].length, 9);
+});
+/* ===== 文件：tests/workbench.test.mjs ===== */
+import assert from "node:assert/strict";
+import test from "node:test";
+import { calculate, LIMIT, parseText } from "../dist/js/math.js";
+import { editNumberText, operationOptions, parseClipboardMatrix, readDraft, splitAugmented }
+\  from "../src/workbench.mjs";
+
+test("数字键盘按选区编辑，支持替换、退格和单元格长度上限", () => {
+  assert.deepEqual(editNumberText("12/3", 0, 4, "-", 40), {value: "-", caret: 1});
+  assert.deepEqual(editNumberText("1e2", 2, 2, "+", 40), {value: "1e+2", caret: 3});
+  assert.deepEqual(editNumberText("-2/3", 2, 3, "Backspace", 40), {value: "-23", caret: 2});
+  assert.deepEqual(editNumberText("-2/3", 4, 4, "Backspace", 40), {value: "-2/", caret: 3});
+  assert.deepEqual(editNumberText("3", 0, 0, "Backspace", 40), {value: "3", caret: 0});
+  const full = "1".repeat(40);
+  assert.deepEqual(editNumberText(full, 40, 40, "2", 40), {value: full, caret: 40});
+});
+
+test("矩阵格粘贴区分单值、紧凑竖线与显式空单元格", () => {
+  assert.equal(parseClipboardMatrix("7/9"), null);
+  assert.deepEqual(parseClipboardMatrix("7/9\r\n"), [["7/9"]]);
+  assert.deepEqual(parseClipboardMatrix("２｜３"), [["2", "3"]]);
+  assert.deepEqual(parseClipboardMatrix("２　−３"), [["2", "-3"]]);
+  assert.throws(() => parseClipboardMatrix("2\t│\t\t3"), /第 1 行第 2 列为空/);
+});
+
+test("增广矩阵拆出系数和常数，精确求解", () => {
+  const { A, b } = splitAugmented(parseText("2 1 | 5\n1 -1 | 1", LIMIT + 1));
+  assert.deepEqual(A, [["2", "1"], ["1", "-1"]]);
+  assert.deepEqual(b, [["5"], ["1"]]);
+  assert.deepEqual(calculate("solve", A, b).expressions, ["x₁ = 2", "x₂ = 1"]);
+});
+
+test("混合空格、Tab、逗号和竖线的增广矩阵可导入并精确求解", () => {
+  for (const text of [
+    "2 1 | 1.5\n1 -1 │ 0.5",
+    "2\t1\t|\t1.5\r\n1\t-1\t│\t0.5",
+    "2, 1, |, 1.5\n1, -1, │, 0.5",
+    "2\t1, ｜\t1.5\n1, -1 │ 0.5",
+    "2 1 |\t1.5\n1\t-1\t| 0.5",
+    "2,1|,1.5\n1,-1,|0.5",
+    "[2,1|1.5];[1,-1|0.5]"
+  ]) {
+    const { A, b } = splitAugmented(parseText(text, LIMIT + 1));
+    assert.deepEqual(A, [["2", "1"], ["1", "-1"]], text);
+    assert.deepEqual(b, [["1.5"], ["0.5"]], text);
+    assert.deepEqual(calculate("solve", A, b).expressions, ["x₁ = 2/3", "x₂ = 1/6"], text)
+\ ;kotomino线性代数计算器 V1.0.6                                                       第 69 页
+--------------------------------------------------------------------------------------------
+  }
+});
+
+test("空单元格的位置按数值列计算，竖线独占的字段不占一列", () => {
+  for (const [text, position] of [
+    ["\t1\t|\t5", /第 1 行第 1 列为空/],
+    ["2\t\t|\t5", /第 1 行第 2 列为空/],
+    ["2\t1\t|\t5\r\n1\t-1\t│\t", /第 2 行第 3 列为空/],
+    ["2 1, |, , 5", /第 1 行第 3 列为空/],
+    ["2,1|,,5", /第 1 行第 3 列为空/],
+    ["2,1,,|5", /第 1 行第 3 列为空/],
+    ["2 1 | 5\r\n\t\t", /第 2 行第 1 列为空/],
+    ["\t\t", /第 1 行第 1 列为空/]
+  ]) assert.throws(() => parseText(text, LIMIT + 1), position, text);
+});
+
+test("增广矩阵支持八个未知数，普通矩阵仍以八列为限", () => {
+  const row = "1 0 0 0 0 0 0 0 | 1/3";
+  assert.throws(() => parseText(row), /8 列/);
+  const { A, b } = splitAugmented(parseText(row, LIMIT + 1));
+  assert.equal(A[0].length, LIMIT);
+  assert.deepEqual(b, [["1/3"]]);
+  assert.throws(() => splitAugmented([["5"], ["1"]]), /至少需要两列/);
+  assert.throws(() => splitAugmented([["1", "2"], ["3"]]), /第 2 行/);
+});
+
+test("恢复未完成草稿和编辑位置，并拒绝损坏的草稿", () => {
+  const draft = { op: "solve", active: "b", matrices: { A: [[""]], B: [["-3"]], b: [["1/"]] 
+\ }, calculated: false };
+  assert.deepEqual(readDraft(JSON.stringify(draft)), draft);
+  assert.equal(readDraft(JSON.stringify({ ...draft, op: "rank" })).active, "A");
+  assert.equal(readDraft(JSON.stringify({ ...draft, matrices: { ...draft.matrices, b: [] } }
+\ )), null);
+  assert.equal(readDraft(JSON.stringify({ ...draft, op: "unknown" })), null);
+  assert.equal(readDraft("truncated"), null);
+});
+
+test("恢复运算参数并随矩阵尺寸调整余子式位置", () => {
+  const A = [["1","2"],["3","4"]];
+  const draft = {op: "power", active: "A", matrices: {A, B: [["0"]], b: [["0"],["0"]]}, calc
+\ ulated: true, options: {exponent: -2}};
+  assert.deepEqual(readDraft(JSON.stringify(draft)), draft);
+  assert.deepEqual(operationOptions("power", A, {exponent: 17}), {exponent: 2});
+  assert.deepEqual(operationOptions("cofactor", A, {row: 8, column: 0}), {row: 2, column: 1}
+\ );
+});
+/* ===== 文件：android/app/src/main/java/io/github/gangqipengyehub/kotomino/MainActivity.java ===== */
+package io.github.gangqipengyehub.kotomino;
+
+import android.app.Activity;kotomino线性代数计算器 V1.0.6                                                       第 70 页
+--------------------------------------------------------------------------------------------
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.graphics.Insets;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+import android.window.OnBackInvokedDispatcher;
+
+import androidx.webkit.WebViewAssetLoader;
+
+public final class MainActivity extends Activity {
+    private static final String HOME_PATH = "/assets/index.html";
+    private static final String HOME = "https://" + WebViewAssetLoader.DEFAULT_DOMAIN + HOME
+\ _PATH;
+    private static final int PICK_IMAGE = 19;
+    private WebView webView;
+    private ValueCallback<Uri[]> imageCallback;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        FrameLayout root = new FrameLayout(this);
+        webView = new WebView(this);
+        root.addView(webView, new FrameLayout.LayoutParams(-1, -1));
+        setContentView(root);
+        applySystemInsets(root);
+
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        webView.setWebViewClient(localContentClient());
+        webView.setWebChromeClient(new ImagePicker());
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
+        }
+        webView.loadUrl(HOME);kotomino线性代数计算器 V1.0.6                                                       第 71 页
+--------------------------------------------------------------------------------------------
+    }
+
+    private void applySystemInsets(FrameLayout root) {
+        if (Build.VERSION.SDK_INT < 30) return;
+        getWindow().setDecorFitsSystemWindows(false);
+        int appearance = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        getWindow().getInsetsController().setSystemBarsAppearance(appearance, appearance);
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            Insets safe = insets.getInsets(WindowInsets.Type.systemBars()
+                    | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+            view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+            return WindowInsets.CONSUMED;
+        });
+        root.requestApplyInsets();
+    }
+
+    private WebViewClient localContentClient() {
+        WebViewAssetLoader.AssetsPathHandler assets = new WebViewAssetLoader.AssetsPathHandl
+\ er(this);
+        WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
+                .addPathHandler("/assets/", path -> {
+                    boolean gzip = path.endsWith(".gz");
+                    WebResourceResponse response = assets.handle(gzip ? path + ".bin" : path
+\ );
+                    if (response != null && response.getData() != null) {
+                        if (gzip) response.setMimeType("application/octet-stream");
+                        if (path.endsWith(".wasm")) response.setMimeType("application/wasm")
+\ ;
+                        if (path.endsWith(".js")) {
+                            response.setMimeType("text/javascript");
+                            response.setEncoding("UTF-8");
+                        }
+                    }
+                    return response;
+                }).build();
+        return new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceReque
+\ st request) {
+                return loader.shouldInterceptRequest(request.getUrl());
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request
+\ ) {
+                Uri uri = request.getUrl();
+                return !"https".equals(uri.getScheme()) || !WebViewAssetLoader.DEFAULT_DOMAI
+\ N.equals(uri.getAuthority())
+                        || !HOME_PATH.equals(uri.getPath());kotomino线性代数计算器 V1.0.6                                                       第 72 页
+--------------------------------------------------------------------------------------------
+            }
+        };
+    }
+
+    private final class ImagePicker extends WebChromeClient {
+        @Override
+        public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileCh
+\ ooserParams params) {
+            if (params.getMode() != FileChooserParams.MODE_OPEN) {
+                callback.onReceiveValue(null);
+                return true;
+            }
+            finishImageSelection(null);
+            imageCallback = callback;
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("image/*");
+            try {
+                startActivityForResult(intent, PICK_IMAGE);
+            } catch (ActivityNotFoundException error) {
+                finishImageSelection(null);
+                Toast.makeText(MainActivity.this, R.string.no_image_picker, Toast.LENGTH_SHO
+\ RT).show();
+            }
+            return true;
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != PICK_IMAGE) return;
+        Uri image = resultCode == RESULT_OK && data != null ? data.getData() : null;
+        if (resultCode == RESULT_OK && !isImage(image)) {
+            Toast.makeText(this, R.string.invalid_image, Toast.LENGTH_SHORT).show();
+            image = null;
+        }
+        finishImageSelection(image);
+    }
+
+    private boolean isImage(Uri uri) {
+        if (uri == null || !"content".equals(uri.getScheme())) return false;
+        try {
+            String type = getContentResolver().getType(uri);
+            return type != null && type.startsWith("image/");
+        } catch (SecurityException | IllegalArgumentException error) {
+            return false;
+        }
+    }
+kotomino线性代数计算器 V1.0.6                                                       第 73 页
+--------------------------------------------------------------------------------------------
+    private void finishImageSelection(Uri image) {
+        ValueCallback<Uri[]> callback = imageCallback;
+        imageCallback = null;
+        if (callback != null) callback.onReceiveValue(image == null ? null : new Uri[]{image
+\ });
+    }
+
+    @Override
+    public void onBackPressed() {
+        webView.evaluateJavascript("""
+                (() => {
+                    const dialog = document.querySelector('dialog[open]');
+                    if (dialog) {
+                        dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+                        return true;
+                    }
+                    const closeKeypad = document.querySelector('[data-close-keypad]');
+                    if (closeKeypad) closeKeypad.click();
+                    return Boolean(closeKeypad);
+                })()
+                """, handled -> {
+            if (!isFinishing() && !"true".equals(handled)) finish();
+        });
+    }
+
+    @Override
+    protected void onDestroy() {
+        finishImageSelection(null);
+        ((FrameLayout) webView.getParent()).removeView(webView);
+        webView.destroy();
+        super.onDestroy();
+    }
+}
+<!-- ===== 文件：android/app/src/main/AndroidManifest.xml ===== -->
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application
+        android:allowBackup="false"
+        android:icon="@drawable/ic_kotomino"
+        android:label="@string/app_name"
+        android:theme="@style/AppTheme"
+        android:usesCleartextTraffic="false">
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="keyboardHidden|orientation|screenSize"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />kotomino线性代数计算器 V1.0.6                                                       第 74 页
+--------------------------------------------------------------------------------------------
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
+<!-- ===== 文件：android/app/src/main/res/drawable/ic_kotomino.xml ===== -->
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="48" android:viewportHeight="48">
+    <path android:fillColor="#EAE1F4"
+        android:pathData="M14,4H34A10,10 0,0 1,44 14V34A10,10 0,0 1,34 44H14A10,10 0,0 1,4 3
+\ 4V14A10,10 0,0 1,14 4Z" />
+    <path android:strokeColor="#554780" android:strokeWidth="2.4"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M18,14H14V34H18M30,14H34V34H30M20,20H21M27,20H28M20,28H21M27,28H28
+\ " />
+</vector>
+<!-- ===== 文件：android/app/src/main/res/values/strings.xml ===== -->
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">kotomino线性代数计算器</string>
+    <string name="no_image_picker">此设备没有可用的图片选择器。</string>
+    <string name="invalid_image">无法读取这张图片，请重新选择。</string>
+</resources>
+<!-- ===== 文件：android/app/src/main/res/values/styles.xml ===== -->
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Base.AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F7F5F7</item>
+        <item name="android:statusBarColor">#F7F5F7</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:colorAccent">#554780</item>
+    </style>
+    <style name="AppTheme" parent="Base.AppTheme">
+        <item name="android:navigationBarColor">#514368</item>
+    </style>
+</resources>
+<!-- ===== 文件：android/app/src/main/res/values-v27/styles.xml ===== -->
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="Base.AppTheme">
+        <item name="android:navigationBarColor">#F7F5F7</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>
+// ===== 文件：android/app/build.gradle =====
+plugins {
+    id 'com.android.application'
+}
+kotomino线性代数计算器 V1.0.6                                                       第 75 页
+--------------------------------------------------------------------------------------------
+def webAssets = layout.buildDirectory.dir('generated/kotominoAssets')
+
+android {
+    namespace 'io.github.gangqipengyehub.kotomino'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'io.github.gangqipengyehub.kotomino'
+        minSdk 26
+        targetSdk 35
+        versionCode 7
+        versionName '1.0.6'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    sourceSets.main.assets.srcDir(webAssets)
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.13.0'
+}
+
+def syncWebAssets = tasks.register('syncWebAssets', Sync) {
+    from(rootProject.file('../dist')) {
+        exclude 'downloads/**'
+        // Preserve the gzip bytes that Tesseract expects. AAPT unpacks .gz assets.
+        rename(/(.+\.gz)$/, '$1.bin')
+    }
+    into(webAssets)
+}
+
+tasks.named('preBuild').configure {
+    dependsOn(syncWebAssets)
+}
+// ===== 文件：android/build.gradle =====
+plugins {
+    id 'com.android.application' version '8.9.2' apply false
+}
+// ===== 文件：android/settings.gradle =====
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}kotomino线性代数计算器 V1.0.6                                                       第 76 页
+--------------------------------------------------------------------------------------------
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = 'Kotomino'
+include ':app'
+# ===== 文件：android/gradle.properties =====
+android.useAndroidX=true
+org.gradle.jvmargs=-Xmx1536m -Dfile.encoding=UTF-8
